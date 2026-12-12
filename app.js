@@ -14,6 +14,14 @@
   let regional={};
   try{regional=JSON.parse(localStorage.getItem("mein-wetter-regional-v1")||"{}");if(!regional||typeof regional!=="object")regional={};}catch{}
   const escape=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  function estimatedLevel(data,stored){
+    if(!data||!W.finite(data.value)||data.error)return "<p>Keine Pegelschätzung: aktueller Durchfluss nicht erfolgreich bestätigt.</p>";
+    const age=Date.now()-Date.parse(data.sourceTimestamp);
+    if(stored||!Number.isFinite(age)||age>3600000||age< -300000)return "<p>Keine aktuelle Pegelschätzung: Durchfluss ist gespeichert oder die Messzeit zu alt/ungültig.</p>";
+    const estimate=globalThis.PegelModel?.estimate(data.value);
+    if(!estimate)return "<p>Keine Pegelschätzung außerhalb des Modellbereichs 792–4.210 m³/s.</p>";
+    return `<div class="metric"><span>Geschätzter Pegelstand · kein Messwert</span><b>ca. ${W.fmt(estimate.value,"cm")}</b><p class="regional-note">Historischer Referenzbereich: ${W.fmt(estimate.low,"",0)}–${W.fmt(estimate.high,"cm",0)} (±5 cm; kein statistisches Konfidenzintervall und keine Garantie).${estimate.sparse?"<br>In diesem Durchflussbereich liegen nur wenige Kalibrierungsdaten vor.":""}</p></div><details><summary>Modell & Grenzen</summary><p>Monotone Kurve aus 365 NÖ-Tagesmitteln 2025. Unabhängige Prüfung 2026: 283 von 344 Tagen innerhalb des Modellbereichs, mittlerer absoluter Fehler 0,33 cm, größter Fehler 4,11 cm. Zusätzlich 1.117 von 1.165 zeitgleichen Einzelmesspaaren vom 08.–12.12.2026 geprüft: mittlerer Fehler 0,28 cm.</p><p>Der Referenzbereich ±5 cm ist aus dem größten beobachteten Tagesfehler aufgerundet. Rückstau, Änderungen der Abflusskurve und andere Zeiträume können größere Abweichungen verursachen. Keine amtliche Abflusskurve, keine Warnfunktion. Historische Rohdaten: Land Niederösterreich.</p></details>`;
+  }
   function renderRegional(s){
     const keys=s.id===11042?["discharge",...(window.WEATHER_CONFIG.regionalWorker?["pegel"]:[])]:s.id===11357?["lake","snow"]:[];
     $("regional-section").hidden=!keys.length;
@@ -24,6 +32,7 @@
       const stored=data&&(!navigator.onLine||data.error||Date.now()-data.fetched>3600000||(data.sourceTimestamp&&Date.now()-Date.parse(data.sourceTimestamp)>3600000));
       return `<article class="day"><h3>${source.title}</h3>${data&&W.finite(data.value)?`<strong class="regional-value">${W.fmt(data.value,source.unit,1)}</strong><p class="regional-note">${escape(data.note)}${data.sourceTimestamp?"<br>Messung: "+stamp(data.sourceTimestamp):""}${data.sourceTime?"<br>Messzeit laut Quelle: "+escape(data.sourceTime):""}<br>Abruf: ${stamp(data.fetched)}${stored?"<br>Gespeicherter oder älterer Stand – nicht aktuell bestätigt.":""}</p>`:`<p>${unavailable}</p>`}${data?.error?"<p>Quelle nicht erreichbar oder nicht eindeutig auswertbar.</p>":""}<a href="${source.url}" target="_blank" rel="noopener">${key==="discharge"?"Datenquelle: ehyd.gv.at":"Originalquelle öffnen ↗"}</a>${key==="discharge"?`<p><a href="${E.sources.pegel.url}" target="_blank" rel="noopener">Wasserstand in cm & Prognose öffnen ↗</a></p>`:""}</article>`;
     }).join("");
+    if(s.id===11042){const data=regional.discharge,stored=data&&(!navigator.onLine||data.error||Date.now()-data.fetched>3600000);const article=$("regional").querySelector("article");if(article){const block=document.createElement("div");block.innerHTML=estimatedLevel(data,stored);article.append(block);}}
   }
   async function refreshRegional(s){
     const keys=s.id===11042?["discharge",...(window.WEATHER_CONFIG.regionalWorker?["pegel"]:[])]:s.id===11357?["lake","snow"]:[];
@@ -54,12 +63,12 @@
     $("favorite").textContent=String(s.id)===favorite?"★ Lieblingsort entfernen":"☆ Als Lieblingsort speichern";
     const fav=W.stations.find(p=>String(p.id)===favorite);
     $("favorite-status").textContent=fav?"Startort: "+fav.name:"Ohne Lieblingsort startet die App am zuletzt gewählten Ort.";
-    const c=entry.current;
+    const c=s.forecastOnly?null:entry.current;
     if(c) {
       $("current").innerHTML=`<strong class="temperature">${W.fmt(c.temp,"°C",1)}</strong><div class="metrics">${metric("Wind",W.fmt(c.wind,"km/h"))}${metric("Böen",W.fmt(c.gust,"km/h"))}${W.finite(c.snow)?metric("Schneehöhe",W.fmt(c.snow,"cm")):""}</div><p class="note">Messung: ${stamp(c.time)}<br>Abruf: ${stamp(entry.currentFetched)}</p>${s.note?`<p class="note">${s.note}</p>`:""}`;
       if(now-Date.parse(c.time)>3600000)warnings.push("Messung älter als eine Stunde");
       if(now-entry.currentFetched>900000)warnings.push("gespeicherte Messdaten");
-    } else $("current").innerHTML=`<p>Keine Messdaten verfügbar.</p>${s.note?`<p class="note">${s.note}</p>`:""}`;
+    } else $("current").innerHTML=`<p>${s.forecastOnly?"Für diesen Ort werden nur Prognosen angezeigt.":"Keine Messdaten verfügbar."}</p>${s.note?`<p class="note">${s.note}</p>`:""}`;
     const rows=W.upcoming(entry.forecast||[],now);
     const graph=W.chart(rows,Number($("horizon").value));
     $("chart").innerHTML=graph.svg;$("chart-table").innerHTML=graph.table;
@@ -84,7 +93,7 @@
     const s=station();
     // Regional sources are independent: they never block GeoSphere weather rendering.
     refreshRegional(s);
-    const results=await Promise.allSettled([fetchJSON(W.currentURL()).then(data=>W.current(data,s)),fetchJSON(W.forecastURL(s)).then(W.forecast)]);
+    const results=await Promise.allSettled([s.forecastOnly?Promise.resolve(null):fetchJSON(W.currentURL()).then(data=>W.current(data,s)),fetchJSON(W.forecastURL(s)).then(W.forecast)]);
     const entry=cache[s.id]||{};
     const names=["Messwerte","Prognose"],keys=["current","forecast"],errors=[];
     results.forEach((r,i)=>{if(r.status==="fulfilled"){entry[keys[i]]=r.value;entry[keys[i]+"Fetched"]=Date.now();}else{errors.push(names[i]+" nicht erreichbar – letzter gespeicherter Stand, falls vorhanden");console.warn(names[i],r.reason);}});

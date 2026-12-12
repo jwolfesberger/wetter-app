@@ -5,7 +5,8 @@ window.Weather = (() => {
     {id:11034,name:"Wien Innere Stadt",lat:48.19833,lon:16.36694},
     {id:11008,name:"Rohrbach",lat:48.56722,lon:14.00444},
     {id:11042,name:"Kritzendorf",lat:48.349998,lon:16.316668,note:"Messwerte aus Wien-Stammersdorf (8,2 km entfernt); Prognose für Kritzendorf."},
-    {id:11357,name:"St. Wolfgang",lat:47.74028,lon:13.44194}
+    {id:11357,name:"St. Wolfgang",lat:47.74028,lon:13.44194},
+    {id:11007,klimaId:157,name:"Kollerschlag",lat:48.60278,lon:13.83917}
   ];
   const base = "https://dataset.api.hub.geosphere.at/v1/";
   const finite = x => typeof x === "number" && Number.isFinite(x);
@@ -15,7 +16,7 @@ window.Weather = (() => {
   const date = (time, options) => new Intl.DateTimeFormat("de-AT",{timeZone:"Europe/Vienna",...options}).format(new Date(time));
   const dayKey = time => date(time,{year:"numeric",month:"2-digit",day:"2-digit"});
   function currentURL() {
-    const q = new URLSearchParams({parameters:"TL,FF,FFX,SCHNEE",station_ids:stations.map(s=>s.id).join(",")});
+    const q = new URLSearchParams({parameters:"TL,FF,FFX,SCHNEE",station_ids:stations.filter(s=>!s.forecastOnly).map(s=>s.id).join(",")});
     return base+"station/current/tawes-v1-10min?"+q;
   }
   function forecastURL(station) {
