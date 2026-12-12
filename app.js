@@ -25,8 +25,24 @@
   function renderRegional(s){
     const keys=s.id===11042?["discharge",...(window.WEATHER_CONFIG.regionalWorker?["pegel"]:[])]:s.id===11357?["lake","snow"]:[];
     $("regional-section").hidden=!keys.length;
+    if(s.id===11008){
+      $("regional-section").hidden=false;
+      $("regional").innerHTML='<article class="day"><h3>Hochficht · Schneehöhen</h3><p class="regional-note">Schneehöhe auf Berg- und Talpiste sowie gemeldeten Neuschnee direkt im Bergfex-Schneebericht ansehen. Kein automatischer Abruf: Bergfex erlaubt keine direkten Browserabfragen von dieser App.</p><a href="https://www.bergfex.at/hochficht/schneebericht/" target="_blank" rel="noopener">Hochficht-Schneebericht bei Bergfex öffnen ↗</a><p class="regional-note">Zum Öffnen der Quelle ist eine Internetverbindung erforderlich. Pisten-Schneehöhen sind keine Schneehöhenmessung für Rohrbach.</p></article>';
+      return;
+    }
+    if(s.id===11034){
+      $("regional-section").hidden=false;
+      $("regional").innerHTML='<article class="day"><h3>Wassertemperatur Alte Donau</h3><p class="regional-note">Den aktuellen Quellenwert direkt auf der Badewetter-Seite der Stadt Wien ansehen. Kein automatischer Temperaturabruf: Die Quelle erlaubt keine direkten Browserabfragen von dieser App.</p><a href="https://www.wien.gv.at/umwelt/badewetter" target="_blank" rel="noopener">Wassertemperatur bei Stadt Wien öffnen ↗</a><p class="regional-note">Quelle: Hydrografie Wien. Zum Öffnen der Quelle ist eine Internetverbindung erforderlich.</p></article>';
+      return;
+    }
     $("regional").innerHTML=keys.map(key=>{
       const source=E.sources[key],data=regional[key];
+      if(key==="snow"){
+        const valid=data?.provider==="Abtenau"&&W.finite(data.value)&&W.finite(data.freshSnow);
+        const today=W.date(Date.now(),{year:"numeric",month:"2-digit",day:"2-digit"});
+        const old=valid&&(data.reportDate!==today||data.error||!navigator.onLine||Date.now()-data.fetched>3600000);
+        return `<article class="day"><h3>${source.title}</h3>${valid?`<div class="metrics">${metric("Schneehöhe Tal",W.fmt(data.value,"cm"))}${metric("Neuschnee (24h)",W.fmt(data.freshSnow,"cm"))}</div><p class="regional-note">Bericht vom ${escape(data.reportDate)} · Quelle: Abtenau<br>Abruf: ${stamp(data.fetched)}<br>${escape(data.note)}${old?"<br>Gespeicherter oder nicht heutiger Bericht – Aktualität nicht bestätigt.":""}</p>`:"<p>Kein bestätigter Abtenau-Schneebericht verfügbar.</p>"}${data?.error?"<p>Quelle nicht erreichbar oder Format geändert.</p>":""}<a href="${source.url}" target="_blank" rel="noopener">Genauere Infos bei Postalm ↗</a><p><a href="${source.sourceURL}" target="_blank" rel="noopener">Datenquelle: Abtenau-Schneebericht ↗</a></p></article>`;
+      }
       const configured=Boolean(window.WEATHER_CONFIG.regionalWorker);
       const unavailable=!["lake","discharge"].includes(key)&&!configured?"Direktabruf vom Anbieter nicht freigegeben. Für automatische Werte muss der optionale Cloud-Dienst eingerichtet werden.":"Noch kein gültiger Quellenwert verfügbar.";
       const stored=data&&(!navigator.onLine||data.error||Date.now()-data.fetched>3600000||(data.sourceTimestamp&&Date.now()-Date.parse(data.sourceTimestamp)>3600000));
@@ -37,10 +53,11 @@
   async function refreshRegional(s){
     const keys=s.id===11042?["discharge",...(window.WEATHER_CONFIG.regionalWorker?["pegel"]:[])]:s.id===11357?["lake","snow"]:[];
     await Promise.allSettled(keys.map(async key=>{
-      if(!["lake","discharge"].includes(key)&&!window.WEATHER_CONFIG.regionalWorker)return;
+      if(!["lake","discharge","snow"].includes(key)&&!window.WEATHER_CONFIG.regionalWorker)return;
       try{
         let data;
-        if(key==="discharge")data=E.discharge(await fetchJSON(E.sources.discharge.dataURL));
+        if(key==="snow")data=E.abtenau(await fetchJSON(E.sources.snow.dataURL));
+        else if(key==="discharge")data=E.discharge(await fetchJSON(E.sources.discharge.dataURL));
         else if(key==="lake"){const text=await fetchResource(E.sources.lake.url,false);data=E.lake(text);}
         else {
           const url=new URL(window.WEATHER_CONFIG.regionalWorker);

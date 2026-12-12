@@ -2,7 +2,7 @@
 "use strict";
 window.Weather = (() => {
   const stations = [
-    {id:11034,name:"Wien Innere Stadt",lat:48.19833,lon:16.36694},
+    {id:11034,name:"Wien",lat:48.19833,lon:16.36694},
     {id:11008,name:"Rohrbach",lat:48.56722,lon:14.00444},
     {id:11042,name:"Kritzendorf",lat:48.349998,lon:16.316668,note:"Messwerte aus Wien-Stammersdorf (8,2 km entfernt); Prognose für Kritzendorf."},
     {id:11357,name:"St. Wolfgang",lat:47.74028,lon:13.44194},
