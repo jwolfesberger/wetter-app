@@ -6,7 +6,8 @@ window.Weather = (() => {
     {id:11008,name:"Rohrbach",lat:48.56722,lon:14.00444},
     {id:11042,name:"Kritzendorf",lat:48.349998,lon:16.316668,note:"Messwerte aus Wien-Stammersdorf (8,2 km entfernt); Prognose für Kritzendorf."},
     {id:11357,name:"St. Wolfgang",lat:47.74028,lon:13.44194},
-    {id:11007,klimaId:157,name:"Kollerschlag",lat:48.60278,lon:13.83917}
+    {id:11007,klimaId:157,name:"Kollerschlag",lat:48.60278,lon:13.83917},
+    {id:11201,klimaId:130,name:"Sillian",lat:46.74644,lon:12.42358}
   ];
   const base = "https://dataset.api.hub.geosphere.at/v1/";
   const finite = x => typeof x === "number" && Number.isFinite(x);
