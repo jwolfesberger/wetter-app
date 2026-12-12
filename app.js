@@ -127,6 +127,16 @@
   window.addEventListener("offline",render);
   window.addEventListener("online",refresh);
   document.addEventListener("visibilitychange",()=>{if(!document.hidden){render();if(Date.now()-lastAttempt>300000)refresh();}});
-  if("serviceWorker" in navigator && location.protocol==="https:")navigator.serviceWorker.register("./sw.js").catch(console.warn);
+  if("serviceWorker" in navigator && location.protocol==="https:"){
+    const hadController=Boolean(navigator.serviceWorker.controller);
+    let reloading=false;
+    navigator.serviceWorker.addEventListener("controllerchange",()=>{
+      if(hadController&&!reloading){reloading=true;location.reload();}
+    });
+    navigator.serviceWorker.register("./sw.js",{updateViaCache:"none"}).then(registration=>{
+      registration.update().catch(console.warn);
+      document.addEventListener("visibilitychange",()=>{if(!document.hidden&&navigator.onLine)registration.update().catch(console.warn);});
+    }).catch(console.warn);
+  }
   render();refresh();
 })();
