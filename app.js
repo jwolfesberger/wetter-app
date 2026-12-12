@@ -1,16 +1,59 @@
 "use strict";
 (() => {
   const W=window.Weather, $=id=>document.getElementById(id);
-  const cacheKey="mein-wetter-data-v1", selectionKey="mein-wetter-place";
+  const cacheKey="mein-wetter-data-v1", selectionKey="mein-wetter-place",favoriteKey="mein-wetter-favorite";
+  let favorite=null;
   let cache={}, busy=false, lastAttempt=0;
   try {cache=JSON.parse(localStorage.getItem(cacheKey)||"{}");if(!cache||typeof cache!=="object")cache={};const selected=localStorage.getItem(selectionKey);if(W.stations.some(s=>String(s.id)===selected))$("place").value=selected;} catch {cache={};}
+  try{favorite=localStorage.getItem(favoriteKey);if(W.stations.some(s=>String(s.id)===favorite))$("place").value=favorite;else favorite=null;}catch{}
   const station=()=>W.stations.find(s=>String(s.id)===$("place").value);
   const stamp=t=>W.date(t,{day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"})+" Uhr";
   const hour=t=>W.date(t,{hour:"2-digit",minute:"2-digit"});
   const metric=(label,v)=>`<div class="metric"><span>${label}</span><b>${v}</b></div>`;
+  const E=globalThis.WeatherExtras;
+  let regional={};
+  try{regional=JSON.parse(localStorage.getItem("mein-wetter-regional-v1")||"{}");if(!regional||typeof regional!=="object")regional={};}catch{}
+  const escape=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  function renderRegional(s){
+    const keys=s.id===11042?["discharge",...(window.WEATHER_CONFIG.regionalWorker?["pegel"]:[])]:s.id===11357?["lake","snow"]:[];
+    $("regional-section").hidden=!keys.length;
+    $("regional").innerHTML=keys.map(key=>{
+      const source=E.sources[key],data=regional[key];
+      const configured=Boolean(window.WEATHER_CONFIG.regionalWorker);
+      const unavailable=!["lake","discharge"].includes(key)&&!configured?"Direktabruf vom Anbieter nicht freigegeben. Für automatische Werte muss der optionale Cloud-Dienst eingerichtet werden.":"Noch kein gültiger Quellenwert verfügbar.";
+      const stored=data&&(!navigator.onLine||data.error||Date.now()-data.fetched>3600000||(data.sourceTimestamp&&Date.now()-Date.parse(data.sourceTimestamp)>3600000));
+      return `<article class="day"><h3>${source.title}</h3>${data&&W.finite(data.value)?`<strong class="regional-value">${W.fmt(data.value,source.unit,1)}</strong><p class="regional-note">${escape(data.note)}${data.sourceTimestamp?"<br>Messung: "+stamp(data.sourceTimestamp):""}${data.sourceTime?"<br>Messzeit laut Quelle: "+escape(data.sourceTime):""}<br>Abruf: ${stamp(data.fetched)}${stored?"<br>Gespeicherter oder älterer Stand – nicht aktuell bestätigt.":""}</p>`:`<p>${unavailable}</p>`}${data?.error?"<p>Quelle nicht erreichbar oder nicht eindeutig auswertbar.</p>":""}<a href="${source.url}" target="_blank" rel="noopener">${key==="discharge"?"Datenquelle: ehyd.gv.at":"Originalquelle öffnen ↗"}</a>${key==="discharge"?`<p><a href="${E.sources.pegel.url}" target="_blank" rel="noopener">Wasserstand in cm & Prognose öffnen ↗</a></p>`:""}</article>`;
+    }).join("");
+  }
+  async function refreshRegional(s){
+    const keys=s.id===11042?["discharge",...(window.WEATHER_CONFIG.regionalWorker?["pegel"]:[])]:s.id===11357?["lake","snow"]:[];
+    await Promise.allSettled(keys.map(async key=>{
+      if(!["lake","discharge"].includes(key)&&!window.WEATHER_CONFIG.regionalWorker)return;
+      try{
+        let data;
+        if(key==="discharge")data=E.discharge(await fetchJSON(E.sources.discharge.dataURL));
+        else if(key==="lake"){const text=await fetchResource(E.sources.lake.url,false);data=E.lake(text);}
+        else {
+          const url=new URL(window.WEATHER_CONFIG.regionalWorker);
+          if(url.protocol!=="https:")throw Error("Cloud-Dienst muss HTTPS verwenden");
+          url.searchParams.set("source",key);
+          data=await fetchJSON(url.href);
+          if(data.source!==key||data.unit!==E.sources[key].unit||!W.finite(data.value)||typeof data.note!=="string"||!W.finite(data.fetched)||data.fetched>Date.now()+300000||Date.now()-data.fetched>7200000)throw Error("Ungültige Regionaldaten");
+          if(key==="pegel"&&(typeof data.sourceTime!=="string"||!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(data.sourceTime)))throw Error("Fehlende Pegelmesszeit");
+        }
+        regional[key]={...data,fetched:data.fetched||Date.now(),error:false};
+      }catch(e){console.warn("Regionalquelle",key,e);regional[key]={...(regional[key]||{}),error:true};}
+    }));
+    try{localStorage.setItem("mein-wetter-regional-v1",JSON.stringify(regional));}catch{}
+    renderRegional(station());
+  }
   function render() {
     const s=station(),entry=cache[s.id]||{},now=Date.now(),warnings=[];
     $("current-title").textContent=s.name;
+    $("favorite").setAttribute("aria-pressed",String(String(s.id)===favorite));
+    $("favorite").textContent=String(s.id)===favorite?"★ Lieblingsort entfernen":"☆ Als Lieblingsort speichern";
+    const fav=W.stations.find(p=>String(p.id)===favorite);
+    $("favorite-status").textContent=fav?"Startort: "+fav.name:"Ohne Lieblingsort startet die App am zuletzt gewählten Ort.";
     const c=entry.current;
     if(c) {
       $("current").innerHTML=`<strong class="temperature">${W.fmt(c.temp,"°C",1)}</strong><div class="metrics">${metric("Wind",W.fmt(c.wind,"km/h"))}${metric("Böen",W.fmt(c.gust,"km/h"))}${W.finite(c.snow)?metric("Schneehöhe",W.fmt(c.snow,"cm")):""}</div><p class="note">Messung: ${stamp(c.time)}<br>Abruf: ${stamp(entry.currentFetched)}</p>${s.note?`<p class="note">${s.note}</p>`:""}`;
@@ -18,6 +61,9 @@
       if(now-entry.currentFetched>900000)warnings.push("gespeicherte Messdaten");
     } else $("current").innerHTML=`<p>Keine Messdaten verfügbar.</p>${s.note?`<p class="note">${s.note}</p>`:""}`;
     const rows=W.upcoming(entry.forecast||[],now);
+    const graph=W.chart(rows,Number($("horizon").value));
+    $("chart").innerHTML=graph.svg;$("chart-table").innerHTML=graph.table;
+    renderRegional(s);
     const hours=rows.length?rows.filter(r=>Date.parse(r.time)<Date.parse(rows[0].time)+8*3600000):[];
     $("hours").innerHTML=hours.length?hours.map(r=>{const [icon,text]=W.condition(r);return `<article class="hour"><time datetime="${r.time}">${hour(r.time)}</time><span class="symbol" aria-label="${text}">${icon}</span><strong>${W.fmt(r.temp,"°")}</strong><small>${W.date(r.time,{day:"2-digit",month:"2-digit"})}<br>${W.fmt(r.tp,"mm",1)}</small></article>`;}).join(""):"<p>Keine zukünftige Prognose verfügbar.</p>";
     $("days").innerHTML=W.daily(rows).map(d=>{const [icon,text]=W.condition(d),label=d.key===W.dayKey(now)?"Heute":W.date(d.first,{weekday:"long"});return `<article class="day"><div class="day-head"><h3>${label}</h3><b>${W.fmt(d.high,"°")} / ${W.fmt(d.low,"°")}</b></div><p><span class="symbol" aria-hidden="true">${icon}</span>${text}</p><p>${W.date(d.first,{day:"2-digit",month:"2-digit"})} · ${hour(d.first)}–${hour(d.last)} Uhr · ${d.count} Stundenwerte</p><div class="day-values"><span>Wind Ø ${W.fmt(d.wind,"km/h")}</span><span>Böen max. ${W.fmt(d.gust,"km/h")}</span><span>Niederschlag ${W.fmt(d.tp,"mm",1)}</span></div>${d.missing?"<p>Unvollständige Daten; Kennzahlen nur aus verfügbaren Werten.</p>":""}</article>`;}).join("");
@@ -26,15 +72,18 @@
     $("status").className=entry.error||!navigator.onLine||warnings.some(w=>w.startsWith("gespeicherte")||w.startsWith("Messung älter"))?"warning":"";
     $("status").textContent=busy?"Wetterdaten werden aktualisiert …":[!navigator.onLine?"Offline – gespeicherter Stand":"",...warnings].filter(Boolean).join(" · ")||"Noch keine Daten geladen.";
   }
-  async function fetchJSON(url) {
+  async function fetchResource(url,json=true) {
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),30000);
-    try {const response=await fetch(url,{signal:controller.signal,cache:"no-store",credentials:"omit"});if(!response.ok)throw new Error(`HTTP ${response.status}`);return await response.json();}finally{clearTimeout(timer);}
+    try {const response=await fetch(url,{signal:controller.signal,cache:"no-store",credentials:"omit"});if(!response.ok)throw new Error(`HTTP ${response.status}`);return json?await response.json():await response.text();}finally{clearTimeout(timer);}
   }
+  const fetchJSON=url=>fetchResource(url);
   async function refresh() {
     if(busy)return;
     if(!navigator.onLine){render();return;}
     busy=true;lastAttempt=Date.now();$("refresh").disabled=true;render();
     const s=station();
+    // Regional sources are independent: they never block GeoSphere weather rendering.
+    refreshRegional(s);
     const results=await Promise.allSettled([fetchJSON(W.currentURL()).then(data=>W.current(data,s)),fetchJSON(W.forecastURL(s)).then(W.forecast)]);
     const entry=cache[s.id]||{};
     const names=["Messwerte","Prognose"],keys=["current","forecast"],errors=[];
@@ -45,6 +94,8 @@
     if(station().id!==s.id)refresh();
   }
   $("refresh").addEventListener("click",refresh);
+  $("horizon").addEventListener("change",render);
+  $("favorite").addEventListener("click",()=>{const next=String(station().id)===favorite?null:String(station().id);try{if(next)localStorage.setItem(favoriteKey,next);else localStorage.removeItem(favoriteKey);favorite=next;render();}catch{$("favorite-status").textContent="Lieblingsort konnte nicht gespeichert werden.";}});
   $("place").addEventListener("change",()=>{try{localStorage.setItem(selectionKey,$("place").value);}catch{}render();refresh();});
   window.addEventListener("offline",render);
   window.addEventListener("online",refresh);

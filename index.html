@@ -11,6 +11,8 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="stylesheet" href="styles.css">
   <script src="weather.js" defer></script>
+  <script src="extras.js" defer></script>
+  <script src="config.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
@@ -23,9 +25,13 @@
       <option value="11042">Kritzendorf</option>
       <option value="11357">St. Wolfgang</option>
     </select>
+    <button id="favorite" class="secondary" type="button" aria-pressed="false">Als Lieblingsort speichern</button>
+    <p id="favorite-status" class="muted" role="status"></p>
     <p id="status" role="status" aria-live="polite">Wetterdaten werden geladen …</p>
     <section class="card now" aria-labelledby="current-title"><p class="eyebrow">AKTUELLE MESSUNG</p><h2 id="current-title">Messwerte</h2><div id="current"><p>Noch keine Daten.</p></div></section>
     <section aria-labelledby="hour-title"><h2 id="hour-title">Nächste Stunden</h2><div id="hours" class="hours"><p>Noch keine Prognose.</p></div></section>
+    <section class="card" aria-labelledby="chart-title"><h2 id="chart-title">Temperatur & Niederschlag</h2><label for="horizon">Prognosefenster</label><select id="horizon"><option value="24">Nächste 24 Stunden</option><option value="48">Nächste 48 Stunden</option></select><p class="muted">Blau: Temperatur (°C, links) · Grau: Niederschlag je Stunde (mm, rechts). Lücken bleiben sichtbar.</p><div id="chart" class="chart-wrap"></div><details><summary>Stundenwerte als Tabelle</summary><div id="chart-table" class="table-wrap"></div></details></section>
+    <section id="regional-section" aria-labelledby="regional-title" hidden><h2 id="regional-title">Regionale Informationen</h2><div id="regional" class="days"></div></section>
     <section aria-labelledby="day-title"><h2 id="day-title">Tagesübersicht</h2><p class="muted">Nur der verfügbare Prognosezeitraum; heute ab der aktuellen Stunde. Tageswerte können unvollständig sein.</p><div id="days" class="days"></div></section>
     <details class="card"><summary>Quellen & Hinweise</summary><p>Messwerte: GeoSphere TAWES. Prognose: GeoSphere NWP, Stundenraster mit 1 km Auflösung. Alle Uhrzeiten: Europe/Vienna.</p><p>Niederschlag in mm Wasseräquivalent, einschließlich Schnee; keine Schneehöhenprognose. Keine amtliche Warn-App.</p><ul>
       <li><a href="https://www.geosphere.at/" target="_blank" rel="noopener">GeoSphere Austria</a></li>
@@ -33,7 +39,7 @@
       <li><a href="https://www.salzburgerland.com/de/seenbericht/" target="_blank" rel="noopener">Wolfgangsee · Seenbericht</a></li>
       <li><a href="https://postalm.ski/service/schneeinfo/" target="_blank" rel="noopener">Postalm · Schneeinformation</a></li>
     </ul></details>
-    <footer>Safari → Teilen → Zum Home-Bildschirm.<br>Aktualisierung beim Öffnen oder manuell. Gespeicherte Daten sind keine Live-Daten.</footer>
+    <footer>Mein Wetter · Version 2<br>Safari → Teilen → Zum Home-Bildschirm.<br>Aktualisierung beim Öffnen oder manuell. Gespeicherte Daten sind keine Live-Daten.</footer>
     <noscript>Bitte JavaScript aktivieren, um Wetterdaten zu laden.</noscript>
   </main>
 </body>

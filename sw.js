@@ -1,6 +1,6 @@
 "use strict";
-const CACHE="mein-wetter-shell-v1";
-const ASSETS=["./","./index.html","./styles.css","./weather.js","./app.js","./icon.svg","./manifest.webmanifest"];
+const CACHE="mein-wetter-shell-v3";
+const ASSETS=["./","./index.html","./styles.css","./weather.js","./extras.js","./config.js","./app.js","./icon.svg","./manifest.webmanifest"];
 self.addEventListener("install",event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(ASSETS))));
 self.addEventListener("activate",event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith("mein-wetter-shell-")&&k!==CACHE).map(k=>caches.delete(k))))));
 self.addEventListener("fetch",event=>{
