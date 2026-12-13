@@ -7,7 +7,7 @@ window.Weather = (() => {
     {id:11042,name:"Kritzendorf",lat:48.349998,lon:16.316668,note:"Messwerte aus Wien-Stammersdorf (8,2 km entfernt); Prognose für Kritzendorf."},
     {id:11357,name:"St. Wolfgang",lat:47.74028,lon:13.44194},
     {id:11201,klimaId:130,name:"Sillian",lat:46.74644,lon:12.42358},
-    {id:"josef-rad",name:"Josef Rad",forecastOnly:true,commute:true,lat:48.19833,lon:16.36694}
+    {id:"josef-rad",name:"Rad",forecastOnly:true,commute:true,lat:48.19833,lon:16.36694}
   ];
   const base = "https://dataset.api.hub.geosphere.at/v1/";
   const finite = x => typeof x === "number" && Number.isFinite(x);
