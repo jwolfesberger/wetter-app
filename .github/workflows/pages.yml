@@ -1,0 +1,72 @@
+name: Wetter-App und Gewaesserdaten
+
+on:
+  schedule:
+    # UTC candidates: gate below selects 08:00 / 14:00 Europe/Vienna year-round.
+    - cron: '0 6,12 * * *'
+    - cron: '0 7,13 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  timing:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - id: check
+        env:
+          EVENT: ${{ github.event_name }}
+          SCHEDULE: ${{ github.event.schedule }}
+        run: |
+          if [ "$EVENT" != "schedule" ]; then
+            echo 'run=true' >> "$GITHUB_OUTPUT"
+          else
+            offset=$(TZ=Europe/Vienna date +%z)
+            if { [ "$offset" = '+0100' ] && [ "$SCHEDULE" = '0 7,13 * * *' ]; } || { [ "$offset" = '+0200' ] && [ "$SCHEDULE" = '0 6,12 * * *' ]; }; then
+              echo 'run=true' >> "$GITHUB_OUTPUT"
+            fi
+          fi
+  deploy:
+    needs: timing
+    if: needs.timing.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Wassertemperatur von Stadt Wien abrufen
+        run: node scripts/update-alte-donau.cjs
+      - name: Donau-Wassertemperatur Wildungsmauer abrufen
+        run: node scripts/update-donau-temperature.cjs
+      - name: Pegelverlauf und Prognose Korneuburg abrufen
+        run: node scripts/update-pegel.cjs
+      - uses: actions/configure-pages@v5
+      - name: Nur oeffentliche App-Dateien bereitstellen
+        run: |
+          mkdir -p public/data
+          cp index.html styles.css weather.js extras.js config.js pegel-model.js pegel.js commute.js app.js icon.svg manifest.webmanifest sw.js public/
+          cp data/alte-donau.json public/data/
+          cp data/donau-temperature.json public/data/
+          cp data/pegel.json public/data/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+      - name: GitHub Pages veroeffentlichen
+        id: deployment
+        uses: actions/deploy-pages@v4
