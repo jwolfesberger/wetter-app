@@ -60,10 +60,9 @@
         return `<article class="day"><h3>${source.title}</h3>${value?`<strong class="regional-value">${W.fmt(value.value,"°C",1)}</strong><p class="regional-note">Wildungsmauer · Messung: ${stamp(value.sourceTimestamp)}${old?"<br>Gespeichert / älter – unbestätigt.":""}</p>`:"<p>Noch kein Temperaturwert verfügbar.</p>"}<a href="${source.url}" target="_blank" rel="noopener">Quelle: Land NÖ ↗</a><details><summary>Hinweis</summary><p>Donau bei Wildungsmauer, keine Messung in Kritzendorf. Ungeprüfte Rohdaten; täglicher Abruf über GitHub.${value?"<br>Quellenabruf: "+stamp(value.retrievedAt):""}</p>${data?.error?"<p>Datenabruf fehlgeschlagen.</p>":""}</details></article>`;
       }
       if(key==="snow"){
-        const valid=data?.provider==="Abtenau"&&W.finite(data.value)&&W.finite(data.freshSnow);
-        const today=W.date(Date.now(),{year:"numeric",month:"2-digit",day:"2-digit"});
-        const old=valid&&(data.reportDate!==today||data.error||!navigator.onLine||Date.now()-data.fetched>3600000);
-        return `<article class="day"><h3>${source.title}</h3>${valid?`<div class="metrics">${metric("Schneehöhe Tal",W.fmt(data.value,"cm"))}${metric("Neuschnee (24h)",W.fmt(data.freshSnow,"cm"))}</div><p class="regional-note">Bericht ${escape(data.reportDate)} · Abtenau${old?"<br>Gespeichert / nicht heute – unbestätigt.":""}</p>`:"<p>Kein Schneebericht verfügbar.</p>"}${data?.error?"<p>Quellenabruf fehlgeschlagen.</p>":""}<a href="${source.url}" target="_blank" rel="noopener">Postalm · Details ↗</a><details><summary>Quelle & Hinweise</summary>${valid?`<p>Abruf: ${stamp(data.fetched)}<br>${escape(data.note)}</p>`:""}<a href="${source.sourceURL}" target="_blank" rel="noopener">Abtenau-Schneebericht ↗</a></details></article>`;
+        let report=null;try{report=E.postalm(data);}catch{}
+        const old=report&&(data.error||!navigator.onLine||Date.now()-Date.parse(report.retrievedAt)>20*3600000);
+        return `<article class="day"><h3>${source.title}</h3>${report?`<div class="metrics">${metric("Schneehöhe",W.fmt(report.value,"cm"))}${metric("Neuschnee",W.fmt(report.freshSnow,"cm"))}</div><p class="regional-note">Betreiberangabe · Abruf: ${stamp(report.retrievedAt)}<br>Messzeit unbekannt${old?" · gespeichert / älter – unbestätigt":""}</p>`:"<p>Kein Betreiberbericht verfügbar.</p>"}${data?.error?"<p>Quellenabruf fehlgeschlagen.</p>":""}<a href="${source.url}" target="_blank" rel="noopener">Postalm · Details ↗</a><details><summary>Hinweis</summary><p>Keine Berg-/Talzuordnung oder Messzeit veröffentlicht. Zeitraum des Neuschnees nicht angegeben. Abruf ist keine Messzeit; Aktualität unbestätigt.</p></details></article>`;
       }
       const configured=Boolean(window.WEATHER_CONFIG.regionalWorker);
       const unavailable=!["lake","discharge"].includes(key)&&!configured?"Direktabruf vom Anbieter nicht freigegeben. Für automatische Werte muss der optionale Cloud-Dienst eingerichtet werden.":"Noch kein gültiger Quellenwert verfügbar.";
@@ -80,7 +79,7 @@
         if(key==="gauge"){await refreshGauge();return;}
         else if(key==="alteDonau")data=E.alteDonau(await fetchJSON(E.sources.alteDonau.dataURL));
         else if(key==="donauTemperature")data=E.donauTemperature(await fetchJSON(E.sources.donauTemperature.dataURL));
-        else if(key==="snow")data=E.abtenau(await fetchJSON(E.sources.snow.dataURL));
+        else if(key==="snow")data=E.postalm(await fetchJSON(E.sources.snow.dataURL));
         else if(key==="discharge")data=E.discharge(await fetchJSON(E.sources.discharge.dataURL));
         else if(key==="lake"){const text=await fetchResource(E.sources.lake.url,false);data=E.lake(text);}
         else {

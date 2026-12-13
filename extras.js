@@ -5,7 +5,7 @@ globalThis.WeatherExtras = (()=>{
     donauTemperature:{title:"Donau · Wassertemperatur",url:"https://www.noe.gv.at/wasserstand/#/de/Messstellen/Details/207373/Wassertemperatur/3Tage",unit:"°C",dataURL:"./data/donau-temperature.json",upstream:"https://www.noe.gv.at/wasserstand/kidata/stationdata/207373_Wassertemperatur_3Tage.csv"},
     alteDonau:{title:"Alte Donau · Wassertemperatur",url:"https://www.wien.gv.at/umwelt/badewetter",unit:"°C",dataURL:"./data/alte-donau.json",upstream:"https://www.wien.gv.at/assets/sonderloesungen/wassertemperatur/wassertemperatur.xml"},
     lake:{title:"Wassertemperatur Wolfgangsee",url:"https://www.salzburgerland.com/de/seenbericht/",unit:"°C"},
-    snow:{title:"Postalm · Schneebericht Tal",url:"https://postalm.ski/service/schneeinfo/",unit:"cm",dataURL:"https://abtenau-info.at/wp-json/wp/v2/pages/7434",sourceURL:"https://abtenau-info.at/postalm/winter-auf-der-postalm/postalm-schneebericht/"},
+    snow:{title:"Postalm · Schneebericht",url:"https://postalm.ski/service/schneeinfo/",unit:"cm",dataURL:"./data/postalm.json",sourceURL:"https://postalm.ski/service/schneeinfo/"},
     pegel:{title:"Donaupegel Korneuburg",url:"https://www.noe.gv.at/wasserstand/#/de/Messstellen/Details/207241/WasserstandPrognose/48Stunden",unit:"cm",dataURL:"https://www.noe.gv.at/wasserstand/kidata/stationdata/207241_Wasserstand_3Tage.csv"},
     discharge:{title:"Donau · Durchfluss Korneuburg",url:"https://ehyd.gv.at/",unit:"m³/s",dataURL:"https://gis.lfrz.gv.at/api/geodata/i000501/ogc/features/v1/collections/i000501%3Apegel_aktuell/items/pegel_aktuell.207241?f=json"}
   };
@@ -21,6 +21,21 @@ globalThis.WeatherExtras = (()=>{
     const values=[...html.matchAll(/<h5\b[^>]*>\s*Schneeh(?:ö|&ouml;)he\s*<\/h5>\s*<div\b[^>]*class="price-list__item-separator"[^>]*>\s*<\/div>\s*<div\b[^>]*class="price-list__item-price"[^>]*>\s*(\d+(?:[,.]\d+)?)\s*(?:&nbsp;\s*)?cm\s*<\/div>/gi)].map(m=>m[1]);
     const value=Number(unique(values).replace(",","."));if(!Number.isFinite(value)||value>1000)throw Error("Ungültige Schneehöhe");
     return {value,note:"Betreiberangabe ohne Messdatum/-zeit; Aktualität unbestätigt. Kein GeoSphere-Messwert."};
+  }
+  function postalmHTML(html){
+    if(typeof html!=="string"||html.length>3000000)throw Error("Ungültiger Betreiberbericht");
+    function cm(label){
+      const pattern=new RegExp('<h5\\b[^>]*>\\s*'+label+'\\s*</h5>\\s*<div\\b[^>]*class="price-list__item-separator"[^>]*>\\s*</div>\\s*<div\\b[^>]*class="price-list__item-price"[^>]*>\\s*([^<]*)</div>','gi');
+      const raw=unique([...html.matchAll(pattern)].map(m=>m[1].replace(/&nbsp;|&#160;/g," ")));
+      const match=raw.match(/^(\d+(?:[,.]\d+)?)\s*cm$/);
+      if(!match)throw Error("Ungültiger Schneewert");
+      const value=Number(match[1].replace(",","."));if(value>1000)throw Error("Schneewert außerhalb Prüfbereich");return value;
+    }
+    return {value:cm('Schneeh(?:ö|&ouml;)he'),freshSnow:cm('Neuschnee')};
+  }
+  function postalm(data,now=Date.now()){
+    if(data?.provider!=="Postalm"||data.sourceURL!==sources.snow.url||data.unit!=="cm"||data.measurementAt!==null||![data.value,data.freshSnow].every(n=>typeof n==="number"&&Number.isFinite(n)&&n>=0&&n<=1000)||typeof data.retrievedAt!=="string"||!/(Z|[+-]\d{2}:\d{2})$/.test(data.retrievedAt)||!Number.isFinite(Date.parse(data.retrievedAt))||Date.parse(data.retrievedAt)>now+300000)throw Error("Ungültige Postalm-Betreiberangabe");
+    return {provider:"Postalm",sourceURL:sources.snow.url,unit:"cm",value:data.value,freshSnow:data.freshSnow,measurementAt:null,retrievedAt:data.retrievedAt};
   }
   function pegel(csv){
     if(!/^Stationsnummer;207241\s*$/m.test(csv)||!/^Einheit;cm\s*$/m.test(csv)||!/^Parameter;Wasserstand\s*$/m.test(csv)||!/^Zeitreihenname;Messwerte\s*$/m.test(csv))throw Error("Unerwartete Pegelquelle oder Einheit");
@@ -92,5 +107,5 @@ globalThis.WeatherExtras = (()=>{
     if(data.sourceTimestamp!==sourceTimestamp||Date.parse(sourceTimestamp)>Date.parse(data.retrievedAt)+300000)throw Error("Ungültige Donau-Messzeit");
     return {source:data.source,location:data.location,river:data.river,station:data.station,unit:data.unit,sourceURL:data.sourceURL,value:data.value,sourceTime:data.sourceTime,sourceTimestamp,retrievedAt:data.retrievedAt};
   }
-  return {sources,lake,snow,pegel,discharge,abtenau,alteDonauXML,alteDonau,viennaTime,donauTemperatureCSV,donauTemperature};
+  return {sources,lake,snow,postalmHTML,postalm,pegel,discharge,abtenau,alteDonauXML,alteDonau,viennaTime,donauTemperatureCSV,donauTemperature};
 })();
