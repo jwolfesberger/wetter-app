@@ -56,6 +56,8 @@ jobs:
         run: node scripts/update-donau-temperature.cjs
       - name: Pegelverlauf und Prognose Korneuburg abrufen
         run: node scripts/update-pegel.cjs
+      - name: Postalm-Betreiberbericht abrufen
+        run: node scripts/update-postalm.cjs
       - uses: actions/configure-pages@v5
       - name: Nur oeffentliche App-Dateien bereitstellen
         run: |
@@ -64,6 +66,7 @@ jobs:
           cp data/alte-donau.json public/data/
           cp data/donau-temperature.json public/data/
           cp data/pegel.json public/data/
+          cp data/postalm.json public/data/
       - uses: actions/upload-pages-artifact@v3
         with:
           path: public
