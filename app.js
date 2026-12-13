@@ -18,7 +18,7 @@
   const escape=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   function renderRegional(s){
     if(s.commute){$("regional-section").hidden=true;return;}
-    const keys=s.id===11042?["gauge","discharge","donauTemperature"]:s.id===11357?["lake","snow"]:[];
+    const keys=s.id===11042?["gauge","donauTemperature"]:s.id===11357?["lake","snow"]:[];
     $("regional-section").hidden=!keys.length;
     if(s.id===11008){
       $("regional-section").hidden=false;
@@ -53,7 +53,7 @@
     }).join("");
   }
   async function refreshRegional(s){
-    const keys=s.id===11034?["alteDonau"]:s.id===11042?["gauge","discharge","donauTemperature"]:s.id===11357?["lake","snow"]:[];
+    const keys=s.id===11034?["alteDonau"]:s.id===11042?["gauge","donauTemperature"]:s.id===11357?["lake","snow"]:[];
     await Promise.allSettled(keys.map(async key=>{
       if(!["gauge","alteDonau","donauTemperature","lake","discharge","snow"].includes(key)&&!window.WEATHER_CONFIG.regionalWorker)return;
       try{
