@@ -2,6 +2,8 @@
 "use strict";
 globalThis.WeatherExtras = (()=>{
   const sources={
+    donauTemperature:{title:"Donau · Wassertemperatur",url:"https://www.noe.gv.at/wasserstand/#/de/Messstellen/Details/207373/Wassertemperatur/3Tage",unit:"°C",dataURL:"./data/donau-temperature.json",upstream:"https://www.noe.gv.at/wasserstand/kidata/stationdata/207373_Wassertemperatur_3Tage.csv"},
+    alteDonau:{title:"Alte Donau · Wassertemperatur",url:"https://www.wien.gv.at/umwelt/badewetter",unit:"°C",dataURL:"./data/alte-donau.json",upstream:"https://www.wien.gv.at/assets/sonderloesungen/wassertemperatur/wassertemperatur.xml"},
     lake:{title:"Wassertemperatur Wolfgangsee",url:"https://www.salzburgerland.com/de/seenbericht/",unit:"°C"},
     snow:{title:"Postalm · Schneebericht Tal",url:"https://postalm.ski/service/schneeinfo/",unit:"cm",dataURL:"https://abtenau-info.at/wp-json/wp/v2/pages/7434",sourceURL:"https://abtenau-info.at/postalm/winter-auf-der-postalm/postalm-schneebericht/"},
     pegel:{title:"Donaupegel Korneuburg",url:"https://www.noe.gv.at/wasserstand/#/de/Messstellen/Details/207241/WasserstandPrognose/48Stunden",unit:"cm",dataURL:"https://www.noe.gv.at/wasserstand/kidata/stationdata/207241_Wasserstand_3Tage.csv"},
@@ -47,5 +49,48 @@ globalThis.WeatherExtras = (()=>{
     function cm(label){const raw=unique(values.get(label)||[]),m=raw.match(/^(\d+(?:[,.]\d+)?)\s*cm$/);if(!m)throw Error("Ungültiger Schneewert");const n=Number(m[1].replace(",","."));if(n>1000)throw Error("Schneewert außerhalb Prüfbereich");return n;}
     return {value:cm("Schneehöhe Tal"),freshSnow:cm("Neuschnee (24h)"),reportDate,reportDay:`${year}-${String(month).padStart(2,"0")}-${String(day).padStart(2,"0")}`,provider:"Abtenau",note:"Gemeldete Schneehöhe Tal und Neuschnee der letzten 24 Stunden. Keine Messuhrzeit veröffentlicht; kein GeoSphere-Messwert."};
   }
-  return {sources,lake,snow,pegel,discharge,abtenau};
+  function alteDonauXML(xml){
+    if(typeof xml!=="string"||xml.length>1000000||/<!DOCTYPE|<!ENTITY/i.test(xml)||!/<rss\b/.test(xml)||!/<\/rss>\s*$/.test(xml))throw Error("Ungültiger Wiener Temperaturfeed");
+    const items=[...xml.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/g)].map(m=>m[1]).filter(item=>/<title>\s*Alte Donau\s*<\/title>/.test(item));
+    if(items.length!==1)throw Error("Keine eindeutige Alte-Donau-Angabe");
+    if(!/xmlns:vie=["']http:\/\/www.wien.gv.at\/vierss["']/.test(xml))throw Error("Unerwarteter XML-Namensraum");
+    const values=[...items[0].matchAll(/<vie:bwwta>\s*([^<]*)\s*<\/vie:bwwta>/g)];
+    if(values.length!==1||! /^-?\d+(?:[,.]\d+)?$/.test(values[0][1].trim()))throw Error("Kein gültiger Temperaturwert");
+    const value=Number(values[0][1].trim().replace(",","."));
+    if(!Number.isFinite(value)||value< -5||value>40)throw Error("Wassertemperatur außerhalb Prüfbereich");
+    return value;
+  }
+  function alteDonau(data,now=Date.now()){
+    if(data?.source!=="Stadt Wien"||data.location!=="Alte Donau"||data.unit!=="°C"||data.sourceURL!==sources.alteDonau.upstream||data.measurementAt!==null||typeof data.value!=="number"||!Number.isFinite(data.value)||data.value< -5||data.value>40||typeof data.retrievedAt!=="string"||!/(?:Z|[+-]\d{2}:\d{2})$/.test(data.retrievedAt)||!Number.isFinite(Date.parse(data.retrievedAt))||Date.parse(data.retrievedAt)>now+300000)throw Error("Ungültige Alte-Donau-Daten");
+    return {source:data.source,location:data.location,unit:data.unit,sourceURL:data.sourceURL,measurementAt:null,value:data.value,retrievedAt:data.retrievedAt,note:"Quelle: Stadt Wien · Messzeit unbekannt."};
+  }
+  function viennaTime(raw){
+    if(typeof raw!=="string"||!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(raw))throw Error("Ungültige Messzeit");
+    const format=new Intl.DateTimeFormat("en-GB",{timeZone:"Europe/Vienna",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"});
+    const candidates=["+01:00","+02:00"].map(offset=>Date.parse(raw.replace(" ","T")+offset)).filter(t=>{
+      if(!Number.isFinite(t))return false;
+      const p=Object.fromEntries(format.formatToParts(t).map(part=>[part.type,part.value]));
+      return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}:${p.second}`===raw;
+    });
+    if(!candidates.length)throw Error("Ungültiges Wiener Datum");
+    // At the autumn clock change, use the older occurrence conservatively.
+    return new Date(Math.min(...candidates)).toISOString();
+  }
+  function donauTemperatureCSV(csv){
+    if(typeof csv!=="string"||csv.length>2000000)throw Error("Ungültige Temperaturdatei");
+    csv=csv.replace(/^\uFEFF/,"").replace(/\r/g,"");
+    if(!/^Stationsname;Wildungsmauer\s*$/m.test(csv)||!/^Stationsnummer;207373\s*$/m.test(csv)||!/^Parameter;Wassertemperatur\s*$/m.test(csv)||!/^Zeitreihenname;Messwerte\s*$/m.test(csv)||!/^Einheit;°C\s*$/m.test(csv))throw Error("Unerwartete Donau-Messstelle oder Einheit");
+    const rows=[...csv.matchAll(/^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2});\s*(-?\d+(?:[,.]\d+)?)\s*$/gm)].map(m=>({sourceTime:m[1],value:Number(m[2].replace(",","."))})).filter(r=>r.value>= -5&&r.value<=40).sort((a,b)=>a.sourceTime.localeCompare(b.sourceTime));
+    if(!rows.length)throw Error("Keine gültige Donautemperatur");
+    const latest=rows[rows.length-1];
+    if(rows.some(r=>r.sourceTime===latest.sourceTime&&r.value!==latest.value))throw Error("Widersprüchliche Temperaturwerte");
+    return {...latest,sourceTimestamp:viennaTime(latest.sourceTime)};
+  }
+  function donauTemperature(data,now=Date.now()){
+    if(data?.source!=="Land Niederösterreich"||data.location!=="Wildungsmauer"||data.river!=="Donau"||data.station!==207373||data.unit!=="°C"||data.sourceURL!==sources.donauTemperature.upstream||typeof data.value!=="number"||!Number.isFinite(data.value)||data.value< -5||data.value>40||typeof data.retrievedAt!=="string"||!/(?:Z|[+-]\d{2}:\d{2})$/.test(data.retrievedAt)||!Number.isFinite(Date.parse(data.retrievedAt))||Date.parse(data.retrievedAt)>now+300000)throw Error("Ungültige Donau-Temperaturdaten");
+    const sourceTimestamp=viennaTime(data.sourceTime);
+    if(data.sourceTimestamp!==sourceTimestamp||Date.parse(sourceTimestamp)>Date.parse(data.retrievedAt)+300000)throw Error("Ungültige Donau-Messzeit");
+    return {source:data.source,location:data.location,river:data.river,station:data.station,unit:data.unit,sourceURL:data.sourceURL,value:data.value,sourceTime:data.sourceTime,sourceTimestamp,retrievedAt:data.retrievedAt};
+  }
+  return {sources,lake,snow,pegel,discharge,abtenau,alteDonauXML,alteDonau,viennaTime,donauTemperatureCSV,donauTemperature};
 })();

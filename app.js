@@ -16,18 +16,9 @@
   let regional={};
   try{regional=JSON.parse(localStorage.getItem("mein-wetter-regional-v1")||"{}");if(!regional||typeof regional!=="object")regional={};}catch{}
   const escape=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-  function estimatedLevel(data,stored){
-    if(!data||!W.finite(data.value)||data.error)return "<p>Keine Pegelschätzung: aktueller Durchfluss nicht erfolgreich bestätigt.</p>";
-    const age=Date.now()-Date.parse(data.sourceTimestamp);
-    if(stored||!Number.isFinite(age)||age>3600000||age< -300000)return "<p>Keine aktuelle Pegelschätzung: Durchfluss ist gespeichert oder die Messzeit zu alt/ungültig.</p>";
-    const estimate=globalThis.PegelModel?.estimate(data.value);
-    if(!estimate)return "<p>Keine Pegelschätzung außerhalb des Modellbereichs 792–4.210 m³/s.</p>";
-    const warning=estimate.value>450?`<div class="level-warning" role="alert"><strong>⚠ Korneuburg: geschätzter Pegel über 450 cm</strong><p>Aktuelle Modellschätzung: ca. ${W.fmt(estimate.value,"cm")}. Kein gemessener Pegel und keine amtliche Hochwasserwarnung.</p><a href="${E.sources.pegel.url}" target="_blank" rel="noopener">Amtlichen Wasserstand prüfen ↗</a></div>`:"";
-    return warning+`<div class="metric"><span>Geschätzter Pegelstand · kein Messwert</span><b>ca. ${W.fmt(estimate.value,"cm")}</b><p class="regional-note">Historischer Referenzbereich ±5 cm · ohne Garantie${estimate.sparse?"<br>Wenig Kalibrierungsdaten in diesem Bereich.":""}</p></div><details><summary>Modell & Grenzen</summary><p>Referenzbereich ${W.fmt(estimate.low,"",0)}–${W.fmt(estimate.high,"cm",0)}: kein statistisches Konfidenzintervall, keine Genauigkeitsgarantie.</p><p>Kurve aus 365 NÖ-Tagesmitteln 2025. Test 2026: 283 von 344 Tagen im Modellbereich, mittlerer absoluter Fehler 0,33 cm, maximal 4,11 cm. Zusätzlich 1.117 Einzelmesspaare vom 08.–12.12.2026: mittlerer Fehler 0,28 cm.</p><p>±5 cm ist der aufgerundete größte beobachtete Tagesfehler. Rückstau und Kurvenänderungen können größere Fehler verursachen. Persönlicher Schwellenhinweis, keine amtliche Warnfunktion. Rohdaten: Land Niederösterreich.</p></details>`;
-  }
   function renderRegional(s){
     if(s.commute){$("regional-section").hidden=true;return;}
-    const keys=s.id===11042?["discharge",...(window.WEATHER_CONFIG.regionalWorker?["pegel"]:[])]:s.id===11357?["lake","snow"]:[];
+    const keys=s.id===11042?["gauge","discharge","donauTemperature"]:s.id===11357?["lake","snow"]:[];
     $("regional-section").hidden=!keys.length;
     if(s.id===11008){
       $("regional-section").hidden=false;
@@ -36,11 +27,19 @@
     }
     if(s.id===11034){
       $("regional-section").hidden=false;
-      $("regional").innerHTML='<article class="day"><h3>Alte Donau · Wassertemperatur</h3><a href="https://www.wien.gv.at/umwelt/badewetter" target="_blank" rel="noopener">Badewetter Wien öffnen ↗</a><details><summary>Hinweis</summary><p>Quelle: Hydrografie Wien. Nur Quellenlink, kein automatischer Abruf. Internet erforderlich.</p></details></article>';
+      let data=null;try{data=E.alteDonau(regional.alteDonau);}catch{}
+      const old=data&&(!navigator.onLine||regional.alteDonau.error||Date.now()-Date.parse(data.retrievedAt)>36*3600000);
+      $("regional").innerHTML=`<article class="day"><h3>Alte Donau · Wassertemperatur</h3>${data?`<strong class="regional-value">${W.fmt(data.value,"°C",1)}</strong><p class="regional-note">Quellenabruf: ${stamp(data.retrievedAt)}${old?"<br>Gespeichert / älter – unbestätigt.":""}</p>`:"<p>Noch kein Temperaturwert verfügbar.</p>"}<a href="${E.sources.alteDonau.url}" target="_blank" rel="noopener">Stadt Wien ↗</a><details><summary>Hinweis</summary><p>Täglicher Quellenabruf über GitHub. Messzeit von Wien nicht angegeben; Abrufzeit ist keine Messzeit.</p>${regional.alteDonau?.error?"<p>Datenabruf fehlgeschlagen.</p>":""}</details></article>`;
       return;
     }
     $("regional").innerHTML=keys.map(key=>{
       const source=E.sources[key],data=regional[key];
+      if(key==="gauge")return Gauge.render(data,data?.error);
+      if(key==="donauTemperature"){
+        let value=null;try{value=E.donauTemperature(data);}catch{}
+        const old=value&&(!navigator.onLine||data.error||Date.now()-Date.parse(value.retrievedAt)>36*3600000||Date.now()-Date.parse(value.sourceTimestamp)>36*3600000);
+        return `<article class="day"><h3>${source.title}</h3>${value?`<strong class="regional-value">${W.fmt(value.value,"°C",1)}</strong><p class="regional-note">Wildungsmauer · Messung: ${stamp(value.sourceTimestamp)}${old?"<br>Gespeichert / älter – unbestätigt.":""}</p>`:"<p>Noch kein Temperaturwert verfügbar.</p>"}<a href="${source.url}" target="_blank" rel="noopener">Quelle: Land NÖ ↗</a><details><summary>Hinweis</summary><p>Donau bei Wildungsmauer, keine Messung in Kritzendorf. Ungeprüfte Rohdaten; täglicher Abruf über GitHub.${value?"<br>Quellenabruf: "+stamp(value.retrievedAt):""}</p>${data?.error?"<p>Datenabruf fehlgeschlagen.</p>":""}</details></article>`;
+      }
       if(key==="snow"){
         const valid=data?.provider==="Abtenau"&&W.finite(data.value)&&W.finite(data.freshSnow);
         const today=W.date(Date.now(),{year:"numeric",month:"2-digit",day:"2-digit"});
@@ -52,15 +51,17 @@
       const stored=data&&(!navigator.onLine||data.error||Date.now()-data.fetched>3600000||(data.sourceTimestamp&&Date.now()-Date.parse(data.sourceTimestamp)>3600000));
       return `<article class="day"><h3>${source.title}</h3>${data&&W.finite(data.value)?`<strong class="regional-value">${W.fmt(data.value,source.unit,1)}</strong><p class="regional-note">${data.sourceTimestamp?"Messung: "+stamp(data.sourceTimestamp):data.sourceTime?"Quelle: "+escape(data.sourceTime):"Messdatum unbekannt"}${stored?"<br>Gespeichert / älter – unbestätigt.":""}</p><details><summary>Hinweise</summary><p>${escape(data.note)}<br>Abruf: ${stamp(data.fetched)}</p></details>`:`<p>${unavailable}</p>`}${data?.error?"<p>Quellenabruf fehlgeschlagen.</p>":""}<a href="${source.url}" target="_blank" rel="noopener">${key==="discharge"?"Datenquelle: ehyd.gv.at":"Quelle öffnen ↗"}</a>${key==="discharge"?`<p><a href="${E.sources.pegel.url}" target="_blank" rel="noopener">Wasserstand in cm & Prognose ↗</a></p>`:""}</article>`;
     }).join("");
-    if(s.id===11042){const data=regional.discharge,stored=data&&(!navigator.onLine||data.error||Date.now()-data.fetched>3600000);const article=$("regional").querySelector("article");if(article){const block=document.createElement("div");block.innerHTML=estimatedLevel(data,stored);article.append(block);}}
   }
   async function refreshRegional(s){
-    const keys=s.id===11042?["discharge",...(window.WEATHER_CONFIG.regionalWorker?["pegel"]:[])]:s.id===11357?["lake","snow"]:[];
+    const keys=s.id===11034?["alteDonau"]:s.id===11042?["gauge","discharge","donauTemperature"]:s.id===11357?["lake","snow"]:[];
     await Promise.allSettled(keys.map(async key=>{
-      if(!["lake","discharge","snow"].includes(key)&&!window.WEATHER_CONFIG.regionalWorker)return;
+      if(!["gauge","alteDonau","donauTemperature","lake","discharge","snow"].includes(key)&&!window.WEATHER_CONFIG.regionalWorker)return;
       try{
         let data;
-        if(key==="snow")data=E.abtenau(await fetchJSON(E.sources.snow.dataURL));
+        if(key==="gauge")data=Gauge.validate(await fetchJSON("./data/pegel.json"));
+        else if(key==="alteDonau")data=E.alteDonau(await fetchJSON(E.sources.alteDonau.dataURL));
+        else if(key==="donauTemperature")data=E.donauTemperature(await fetchJSON(E.sources.donauTemperature.dataURL));
+        else if(key==="snow")data=E.abtenau(await fetchJSON(E.sources.snow.dataURL));
         else if(key==="discharge")data=E.discharge(await fetchJSON(E.sources.discharge.dataURL));
         else if(key==="lake"){const text=await fetchResource(E.sources.lake.url,false);data=E.lake(text);}
         else {
