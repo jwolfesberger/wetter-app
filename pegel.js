@@ -70,5 +70,16 @@ globalThis.Gauge=(()=>{
     const warning=!stale&&g.latest.value>450?'<p class="level-warning">⚠ Letzter Messwert über 450 cm · persönlicher Schwellenhinweis, keine amtliche Warnung.</p>':"";
     return `<article class="day gauge-card"><h3>Donau · Pegel Korneuburg</h3><strong class="regional-value">${W.fmt(g.latest.value,"cm")}</strong><p class="regional-note">Messung: ${stamp(g.latest.time)} Uhr · Abruf: ${stamp(data.retrievedAt)} Uhr${stale?"<br>Gespeichert / älter – unbestätigt.":""}${expired?"<br>Prognose abgelaufen.":""}${failed?"<br>Datenabruf fehlgeschlagen.":""}</p>${warning}<div class="chart-wrap">${g.svg}</div><p class="muted">Blau: Messung · gestrichelt: Prognose · hell: Quellenband</p>${g.hasForecast?"":"<p>Keine Prognose nach dem letzten Messwert verfügbar.</p>"}<a href="${url}" target="_blank" rel="noopener">Quelle: Land NÖ ↗</a><details><summary>Werte & Hinweise</summary><p>Ungeprüfte Rohdaten, keine Pegelschätzung aus Durchfluss. Prognose und Band laut Quelle, keine Garantie. Abruf geplant 08:00 / 14:00 Uhr (Wien), kann verzögert sein. Keine Echtzeitwarnung. Messort Korneuburg.</p><div class="table-wrap">${g.table}</div></details></article>`;
   }
-  return {observedURL,forecastURL,url,parseCSV,validate,chart,render};
+  function alertHTML(raw,failed=false,now=Date.now(),online=navigator.onLine){
+    let data;try{data=validate(raw,now);}catch{return '<strong>Pegelprüfung nicht verfügbar</strong><p>Keine gültigen Pegeldaten. Keine Entwarnung.</p>';}
+    const latest=data.observed.filter(r=>r.value!==null).at(-1);
+    const future=data.forecast.filter(r=>r.value!==null&&Date.parse(r.time)>Math.max(now,Date.parse(latest.time)));
+    const exceed=future.filter(r=>r.value>450),measured=latest.value>450;
+    const stale=failed||!online||now-Date.parse(data.retrievedAt)>20*3600000||now-Date.parse(latest.time)>20*3600000;
+    if(!measured&&!exceed.length)return stale||!future.length?'<strong>Pegelprüfung unbestätigt</strong><p>Stand älter, offline, Abruf fehlgeschlagen oder Prognose abgelaufen. Keine Entwarnung.</p>':"";
+    const W=Weather,stamp=t=>W.date(t,{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})+" Uhr";
+    const peak=exceed.reduce((best,r)=>!best||r.value>best.value?r:best,null);
+    return `<strong>⚠ Donaupegel Korneuburg über 450 cm${stale?" · unbestätigter Stand":""}</strong>${measured?`<p>Letzte Messung: ${W.fmt(latest.value,"cm")} · ${stamp(latest.time)}</p>`:""}${peak?`<p>Prognose über 450 cm ab ${stamp(exceed[0].time)}.<br>Prognosespitze: ${W.fmt(peak.value,"cm")} · ${stamp(peak.time)}</p>`:""}<p>Quellenabruf: ${stamp(data.retrievedAt)}${stale?" · gespeichert / älter, offline oder Abruffehler":""}. Persönlicher Hinweis, keine amtliche Warnung.</p><a href="${url}" target="_blank" rel="noopener">Amtlichen Pegel prüfen ↗</a>`;
+  }
+  return {observedURL,forecastURL,url,parseCSV,validate,chart,render,alertHTML};
 })();

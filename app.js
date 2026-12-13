@@ -16,6 +16,25 @@
   let regional={};
   try{regional=JSON.parse(localStorage.getItem("mein-wetter-regional-v1")||"{}");if(!regional||typeof regional!=="object")regional={};}catch{}
   const escape=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  let gaugeRequest=null;
+  function renderGaugeAlert(){
+    const html=Gauge.alertHTML(regional.gauge,Boolean(regional.gauge?.error));
+    const box=$("gauge-alert");
+    if(box.innerHTML!==html)box.innerHTML=html;
+    box.hidden=!html;
+  }
+  function refreshGauge(){
+    if(gaugeRequest)return gaugeRequest;
+    if(!navigator.onLine){renderGaugeAlert();return Promise.resolve();}
+    gaugeRequest=(async()=>{
+      try{regional.gauge={...Gauge.validate(await fetchJSON("./data/pegel.json")),fetched:Date.now(),error:false};}
+      catch{regional.gauge={...(regional.gauge||{}),error:true};}
+      try{localStorage.setItem("mein-wetter-regional-v1",JSON.stringify(regional));}catch{}
+      renderGaugeAlert();
+      if(station().id===11042)renderRegional(station());
+    })().finally(()=>{gaugeRequest=null;});
+    return gaugeRequest;
+  }
   function renderRegional(s){
     if(s.commute){$("regional-section").hidden=true;return;}
     const keys=s.id===11042?["gauge","donauTemperature"]:s.id===11357?["lake","snow"]:[];
@@ -58,7 +77,7 @@
       if(!["gauge","alteDonau","donauTemperature","lake","discharge","snow"].includes(key)&&!window.WEATHER_CONFIG.regionalWorker)return;
       try{
         let data;
-        if(key==="gauge")data=Gauge.validate(await fetchJSON("./data/pegel.json"));
+        if(key==="gauge"){await refreshGauge();return;}
         else if(key==="alteDonau")data=E.alteDonau(await fetchJSON(E.sources.alteDonau.dataURL));
         else if(key==="donauTemperature")data=E.donauTemperature(await fetchJSON(E.sources.donauTemperature.dataURL));
         else if(key==="snow")data=E.abtenau(await fetchJSON(E.sources.snow.dataURL));
@@ -79,6 +98,7 @@
     renderRegional(station());
   }
   function render() {
+    renderGaugeAlert();
     const s=station(),entry=cache[s.id]||{},now=Date.now(),warnings=[];
     $("current-title").textContent=s.name;
     $("favorite").setAttribute("aria-pressed",String(String(s.id)===favorite));
@@ -117,6 +137,7 @@
   }
   const fetchJSON=url=>fetchResource(url);
   async function refresh() {
+    refreshGauge();
     if(busy)return;
     if(!navigator.onLine){render();return;}
     busy=true;lastAttempt=Date.now();$("refresh").disabled=true;render();
