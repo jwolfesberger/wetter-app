@@ -26,6 +26,7 @@
     return warning+`<div class="metric"><span>Geschätzter Pegelstand · kein Messwert</span><b>ca. ${W.fmt(estimate.value,"cm")}</b><p class="regional-note">Historischer Referenzbereich ±5 cm · ohne Garantie${estimate.sparse?"<br>Wenig Kalibrierungsdaten in diesem Bereich.":""}</p></div><details><summary>Modell & Grenzen</summary><p>Referenzbereich ${W.fmt(estimate.low,"",0)}–${W.fmt(estimate.high,"cm",0)}: kein statistisches Konfidenzintervall, keine Genauigkeitsgarantie.</p><p>Kurve aus 365 NÖ-Tagesmitteln 2025. Test 2026: 283 von 344 Tagen im Modellbereich, mittlerer absoluter Fehler 0,33 cm, maximal 4,11 cm. Zusätzlich 1.117 Einzelmesspaare vom 08.–12.12.2026: mittlerer Fehler 0,28 cm.</p><p>±5 cm ist der aufgerundete größte beobachtete Tagesfehler. Rückstau und Kurvenänderungen können größere Fehler verursachen. Persönlicher Schwellenhinweis, keine amtliche Warnfunktion. Rohdaten: Land Niederösterreich.</p></details>`;
   }
   function renderRegional(s){
+    if(s.commute){$("regional-section").hidden=true;return;}
     const keys=s.id===11042?["discharge",...(window.WEATHER_CONFIG.regionalWorker?["pegel"]:[])]:s.id===11357?["lake","snow"]:[];
     $("regional-section").hidden=!keys.length;
     if(s.id===11008){
@@ -83,6 +84,14 @@
     $("favorite").textContent=String(s.id)===favorite?"★ Mein Ort":"☆ Mein Ort";
     $("favorite").title=String(s.id)===favorite?"Mein Ort entfernen":"Als meinen Ort speichern";
     $("favorite-status").textContent="";
+    $("commute").hidden=!s.commute;
+    document.querySelectorAll('section:not(#commute)').forEach(section=>{section.hidden=Boolean(s.commute);});
+    if(s.commute){
+      $("commute").innerHTML=Commute.render(entry.forecast||[],entry.destination||[]);
+      $("status").className=entry.error||!navigator.onLine||Date.now()-entry.fetched>3600000?"warning":"";
+      $("status").textContent=busy?"Radprognose wird aktualisiert …":[entry.error,!navigator.onLine?"Offline – gespeicherter Stand":"",entry.fetched?"Abruf: "+stamp(entry.fetched):"Noch keine Daten",entry.fetched&&Date.now()-entry.fetched>3600000?"Gespeicherte Prognose – älter als 1 Stunde":""].filter(Boolean).join(" · ");
+      return;
+    }
     const c=s.forecastOnly?null:entry.current;
     if(c) {
       $("current").innerHTML=`<strong class="temperature">${W.fmt(c.temp,"°C",1)}</strong><div class="metrics">${metric("Wind",W.fmt(c.wind,"km/h"))}${metric("Böen",W.fmt(c.gust,"km/h"))}${W.finite(c.snow)?metric("Schneehöhe",W.fmt(c.snow,"cm")):""}</div><p class="note">${stamp(c.time)}</p>${s.note?`<p class="note">${s.note}</p>`:""}`;
@@ -111,6 +120,16 @@
     if(!navigator.onLine){render();return;}
     busy=true;lastAttempt=Date.now();$("refresh").disabled=true;render();
     const s=station();
+    if(s.commute){
+      const results=await Promise.allSettled([fetchJSON(W.forecastURL(s)).then(W.forecast),fetchJSON(W.forecastURL(Commute.destination)).then(W.forecast)]);
+      // Atomic pair: never combine endpoints fetched in different update attempts.
+      const entry=cache[s.id]||{};
+      if(results.every(r=>r.status==="fulfilled")){entry.forecast=results[0].value;entry.destination=results[1].value;entry.fetched=Date.now();entry.error="";}
+      else entry.error="Abruf fehlgeschlagen – gegebenenfalls gespeicherte Prognose";
+      cache[s.id]=entry;
+      try{localStorage.setItem(cacheKey,JSON.stringify(cache));}catch{entry.error="Lokale Speicherung nicht möglich";}
+      busy=false;$("refresh").disabled=false;render();if(station().id!==s.id)refresh();return;
+    }
     // Regional sources are independent: they never block GeoSphere weather rendering.
     refreshRegional(s);
     const results=await Promise.allSettled([s.forecastOnly?Promise.resolve(null):fetchJSON(W.currentURL()).then(data=>W.current(data,s)),fetchJSON(W.forecastURL(s)).then(W.forecast)]);
