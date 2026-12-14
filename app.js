@@ -7,7 +7,29 @@
   try {cache=JSON.parse(localStorage.getItem(cacheKey)||"{}");if(!cache||typeof cache!=="object")cache={};const selected=localStorage.getItem(selectionKey);if(W.stations.some(s=>String(s.id)===selected))$("place").value=selected;} catch {cache={};}
   try{favorite=localStorage.getItem(favoriteKey);if(W.stations.some(s=>String(s.id)===favorite))$("place").value=favorite;else favorite=null;}catch{}
   const localStation={id:"local",name:"Aktueller Standort",forecastOnly:true,local:true};
-  let locating=false,locationMessage="Standort nur auf Knopfdruck. Gerundete Koordinaten gehen an GeoSphere; keine dauerhafte Speicherung.";
+  let locating=false,locationMessage="Standort nur auf Knopfdruck. Gerundete Koordinaten gehen an GeoSphere und für den Ortsnamen an OpenStreetMap/Nominatim. Keine dauerhafte Speicherung.";
+  const placeNames=new Map();let nameVersion=0,lastNameRequest=0,nameQueue=Promise.resolve();
+  function lookupPlaceName(){
+    const lat=localStation.lat,lon=localStation.lon,key=lat+","+lon,version=++nameVersion;
+    localStation.name="Aktueller Standort";localStation.nameStatus="Ortsname wird ermittelt …";
+    const apply=(name)=>{if(version!==nameVersion)return;localStation.name=name?"Aktueller Standort · "+name:"Aktueller Standort";localStation.nameStatus=name?"":"Ortsname nicht verfügbar.";render();};
+    if(placeNames.has(key)){apply(placeNames.get(key));return;}
+    nameQueue=nameQueue.catch(()=>{}).then(async()=>{
+      if(version!==nameVersion)return;
+      // Respect public Nominatim's maximum one request per second; session-only cache.
+      await new Promise(resolve=>setTimeout(resolve,Math.max(0,1100-(Date.now()-lastNameRequest))));
+      if(version!==nameVersion)return;
+      try{
+        lastNameRequest=Date.now();
+        const q=new URLSearchParams({format:"jsonv2",lat:String(lat),lon:String(lon),zoom:"10",addressdetails:"1","accept-language":"de"});
+        const data=await fetchJSON("https://nominatim.openstreetmap.org/reverse?"+q);
+        const a=data?.address;
+        const name=[a?.city,a?.town,a?.village,a?.municipality,a?.hamlet,data?.name].find(s=>typeof s==="string"&&s.trim().length>0&&s.length<=120)?.trim();
+        if(!name)throw Error("Kein Ortsname");
+        placeNames.set(key,name);apply(name);
+      }catch{apply(null);}
+    });
+  }
   // Location and its forecast must never enter persistent app storage.
   delete cache.local;
   const persistCache=()=>localStorage.setItem(cacheKey,JSON.stringify(Object.fromEntries(Object.entries(cache).filter(([id])=>id!=="local"))));
@@ -126,7 +148,7 @@
       $("current").innerHTML=`<strong class="temperature">${W.fmt(c.temp,"°C",1)}</strong><div class="metrics">${metric("Wind",W.fmt(c.wind,"km/h"))}${metric("Böen",W.fmt(c.gust,"km/h"))}${W.finite(c.snow)?metric("Schneehöhe",W.fmt(c.snow,"cm")):""}</div><p class="note">${stamp(c.time)}</p>${s.note?`<p class="note">${s.note}</p>`:""}`;
       if(now-Date.parse(c.time)>3600000)warnings.push("Messung älter als eine Stunde");
       if(now-entry.currentFetched>900000)warnings.push("gespeicherte Messdaten");
-    } else $("current").innerHTML=`<p>${s.local?"Standortprognose · keine örtlichen Messwerte. GeoSphere deckt nicht jeden Standort ab.":s.forecastOnly?"Für diesen Ort werden nur Prognosen angezeigt.":"Keine Messdaten verfügbar."}</p>${s.note?`<p class="note">${s.note}</p>`:""}`;
+    } else $("current").innerHTML=`<p>${s.local?"Standortprognose · keine örtlichen Messwerte. GeoSphere deckt nicht jeden Standort ab.":s.forecastOnly?"Für diesen Ort werden nur Prognosen angezeigt.":"Keine Messdaten verfügbar."}</p>${s.local?`<p class="note">${escape(s.nameStatus||"")}<br>Ortsname: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap-Mitwirkende, ODbL</a> · Nominatim</p>`:""}${s.note?`<p class="note">${s.note}</p>`:""}`;
     const rows=W.upcoming(entry.forecast||[],now);
     const graph=W.chart(rows,Number($("horizon").value));
     $("chart").innerHTML=graph.svg;$("chart-table").innerHTML=graph.table;
@@ -185,6 +207,7 @@
       if(!W.finite(latitude)||!W.finite(longitude)||Math.abs(latitude)>90||Math.abs(longitude)>180){locationMessage="Ungültiger Standort. Bitte erneut versuchen.";render();return;}
       localStation.lat=Math.round(latitude*100)/100;localStation.lon=Math.round(longitude*100)/100;
       delete cache.local;
+      lookupPlaceName();
       locationMessage="Standort übernommen (auf 0,01° gerundet). Nicht gespeichert."+(W.finite(accuracy)&&accuracy>2000?" Ortung ungenau.":"");
       render();if(station().local)refresh();
     },error=>{
