@@ -81,7 +81,8 @@ window.Weather = (() => {
     const x=t=>50+(Date.parse(t)-start)/duration*500+500/hours/2;
     const y=t=>220-(t-low)/(high-low)*185;
     let svg='<svg viewBox="0 0 600 275" role="img" aria-label="Stundenprognose: Temperatur auf linker Achse, Niederschlag auf rechter Achse"><title>Temperatur in Grad Celsius und Niederschlag in Millimeter pro Stunde</title>';
-    for(let i=0;i<=4;i++){const yy=220-i*185/4;svg+=`<path d="M50 ${yy}H550" stroke="#e8e8e8"/><text x="43" y="${yy+4}" text-anchor="end">${fmt(low+i*(high-low)/4,"",1)}</text><text x="558" y="${yy+4}">${fmt(i*maxRain/4,"",1)}</text>`;}
+    const showZero=temps.length>0&&low<=0&&high>=0;
+    for(let i=0;i<=4;i++){const yy=220-i*185/4;svg+=`<path d="M50 ${yy}H550" stroke="#e8e8e8"/>${!showZero||Math.abs(yy-y(0))>=15?`<text x="43" y="${yy+4}" text-anchor="end">${fmt(low+i*(high-low)/4,"",1)}</text>`:""}<text x="558" y="${yy+4}">${fmt(i*maxRain/4,"",1)}</text>`;}
     svg+='<text x="50" y="20">°C</text><text x="550" y="20">mm</text>';
     let previous=null;
     data.forEach(r=>{
@@ -89,6 +90,7 @@ window.Weather = (() => {
       if(finite(r.tp)){const hh=Math.max(0,r.tp)/maxRain*185;svg+=`<rect x="${xx-500/hours*.3}" y="${220-hh}" width="${500/hours*.6}" height="${hh}" fill="#969696"><title>${date(r.time,{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})}: ${fmt(r.tp,"mm",1)}</title></rect>`;}
       if(finite(r.temp)){const yy=y(r.temp);if(previous&&Date.parse(r.time)-Date.parse(previous.time)===3600000)svg+=`<path d="M${x(previous.time)} ${y(previous.temp)}L${xx} ${yy}" fill="none" stroke="#3366ff" stroke-width="3"/>`;svg+=`<circle cx="${xx}" cy="${yy}" r="3" fill="#3366ff"><title>${date(r.time,{hour:"2-digit",minute:"2-digit"})}: ${fmt(r.temp,"°C",1)}</title></circle>`;previous=r;}else previous=null;
     });
+    if(showZero)svg+=`<g class="temperature-zero"><path d="M50 ${y(0)}H550" stroke="#5f5f5f" stroke-width="1.5" stroke-dasharray="5 4"><title>0 °C · Gefrierpunkt</title></path><text x="43" y="${y(0)+4}" text-anchor="end">0,0</text></g>`;
     data.forEach((r,i)=>{if(i%Math.ceil(hours/4)===0)svg+=`<text x="${x(r.time)}" y="245" text-anchor="middle">${date(r.time,{hour:"2-digit",minute:"2-digit"})}</text><text x="${x(r.time)}" y="264" text-anchor="middle">${date(r.time,{day:"2-digit",month:"2-digit"})}</text>`;});
     svg+='</svg>';
     const table='<table><caption>Verfügbare Stundenprognose</caption><thead><tr><th>Zeit (Wien)</th><th>°C</th><th>mm</th></tr></thead><tbody>'+data.map(r=>`<tr><td>${date(r.time,{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})}</td><td>${fmt(r.temp,"",1)}</td><td>${fmt(r.tp,"",1)}</td></tr>`).join("")+'</tbody></table>';
