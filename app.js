@@ -6,7 +6,12 @@
   let cache={}, busy=false, lastAttempt=0;
   try {cache=JSON.parse(localStorage.getItem(cacheKey)||"{}");if(!cache||typeof cache!=="object")cache={};const selected=localStorage.getItem(selectionKey);if(W.stations.some(s=>String(s.id)===selected))$("place").value=selected;} catch {cache={};}
   try{favorite=localStorage.getItem(favoriteKey);if(W.stations.some(s=>String(s.id)===favorite))$("place").value=favorite;else favorite=null;}catch{}
-  const station=()=>W.stations.find(s=>String(s.id)===$("place").value);
+  const localStation={id:"local",name:"Aktueller Standort",forecastOnly:true,local:true};
+  let locating=false,locationMessage="Standort nur auf Knopfdruck. Gerundete Koordinaten gehen an GeoSphere; keine dauerhafte Speicherung.";
+  // Location and its forecast must never enter persistent app storage.
+  delete cache.local;
+  const persistCache=()=>localStorage.setItem(cacheKey,JSON.stringify(Object.fromEntries(Object.entries(cache).filter(([id])=>id!=="local"))));
+  const station=()=>$("place").value==="local"?localStation:W.stations.find(s=>String(s.id)===$("place").value);
   const stamp=t=>W.date(t,W.dayKey(t)===W.dayKey(Date.now())
     ?{hour:"2-digit",minute:"2-digit"}
     :{day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"})+" Uhr";
@@ -104,6 +109,10 @@
     $("favorite").textContent=String(s.id)===favorite?"★ Mein Ort":"☆ Mein Ort";
     $("favorite").title=String(s.id)===favorite?"Mein Ort entfernen":"Als meinen Ort speichern";
     $("favorite-status").textContent="";
+    $("favorite").hidden=Boolean(s.local);
+    $("locate").hidden=!s.local;$("locate").disabled=locating;
+    $("locate").textContent=locating?"Standort wird ermittelt …":"Standort ermitteln";
+    $("location-status").hidden=!s.local;$("location-status").textContent=locationMessage;
     $("commute").hidden=!s.commute;
     document.querySelectorAll('section:not(#commute)').forEach(section=>{section.hidden=Boolean(s.commute);});
     if(s.commute){
@@ -117,7 +126,7 @@
       $("current").innerHTML=`<strong class="temperature">${W.fmt(c.temp,"°C",1)}</strong><div class="metrics">${metric("Wind",W.fmt(c.wind,"km/h"))}${metric("Böen",W.fmt(c.gust,"km/h"))}${W.finite(c.snow)?metric("Schneehöhe",W.fmt(c.snow,"cm")):""}</div><p class="note">${stamp(c.time)}</p>${s.note?`<p class="note">${s.note}</p>`:""}`;
       if(now-Date.parse(c.time)>3600000)warnings.push("Messung älter als eine Stunde");
       if(now-entry.currentFetched>900000)warnings.push("gespeicherte Messdaten");
-    } else $("current").innerHTML=`<p>${s.forecastOnly?"Für diesen Ort werden nur Prognosen angezeigt.":"Keine Messdaten verfügbar."}</p>${s.note?`<p class="note">${s.note}</p>`:""}`;
+    } else $("current").innerHTML=`<p>${s.local?"Standortprognose · keine örtlichen Messwerte. GeoSphere deckt nicht jeden Standort ab.":s.forecastOnly?"Für diesen Ort werden nur Prognosen angezeigt.":"Keine Messdaten verfügbar."}</p>${s.note?`<p class="note">${s.note}</p>`:""}`;
     const rows=W.upcoming(entry.forecast||[],now);
     const graph=W.chart(rows,Number($("horizon").value));
     $("chart").innerHTML=graph.svg;$("chart-table").innerHTML=graph.table;
@@ -141,6 +150,8 @@
     if(!navigator.onLine){render();return;}
     busy=true;lastAttempt=Date.now();$("refresh").disabled=true;render();
     const s=station();
+    if(s.local&&(!W.finite(s.lat)||!W.finite(s.lon))){busy=false;$("refresh").disabled=false;render();return;}
+    const locationVersion=s.local?s.lat+","+s.lon:null;
     if(s.commute){
       const results=await Promise.allSettled([fetchJSON(W.forecastURL(s)).then(W.forecast),fetchJSON(W.forecastURL(Commute.destination)).then(W.forecast)]);
       // Atomic pair: never combine endpoints fetched in different update attempts.
@@ -148,24 +159,44 @@
       if(results.every(r=>r.status==="fulfilled")){entry.forecast=results[0].value;entry.destination=results[1].value;entry.fetched=Date.now();entry.error="";}
       else entry.error="Abruf fehlgeschlagen – gegebenenfalls gespeicherte Prognose";
       cache[s.id]=entry;
-      try{localStorage.setItem(cacheKey,JSON.stringify(cache));}catch{entry.error="Lokale Speicherung nicht möglich";}
+      try{persistCache();}catch{entry.error="Lokale Speicherung nicht möglich";}
       busy=false;$("refresh").disabled=false;render();if(station().id!==s.id)refresh();return;
     }
     // Regional sources are independent: they never block GeoSphere weather rendering.
     refreshRegional(s);
     const results=await Promise.allSettled([s.forecastOnly?Promise.resolve(null):fetchJSON(W.currentURL()).then(data=>W.current(data,s)),fetchJSON(W.forecastURL(s)).then(W.forecast)]);
+    if(s.local&&locationVersion!==s.lat+","+s.lon){busy=false;$("refresh").disabled=false;render();refresh();return;}
     const entry=cache[s.id]||{};
     const names=["Messwerte","Prognose"],keys=["current","forecast"],errors=[];
     results.forEach((r,i)=>{if(r.status==="fulfilled"){entry[keys[i]]=r.value;entry[keys[i]+"Fetched"]=Date.now();}else{errors.push(names[i]+" nicht erreichbar – letzter gespeicherter Stand, falls vorhanden");console.warn(names[i],r.reason);}});
     entry.error=errors.join(" · ");cache[s.id]=entry;
-    try{localStorage.setItem(cacheKey,JSON.stringify(cache));}catch{entry.error+=(entry.error?" · ":"")+"Lokale Speicherung nicht möglich";}
+    try{persistCache();}catch{entry.error+=(entry.error?" · ":"")+"Lokale Speicherung nicht möglich";}
     busy=false;$("refresh").disabled=false;render();
     if(station().id!==s.id)refresh();
   }
   $("refresh").addEventListener("click",refresh);
+  $("locate").addEventListener("click",()=>{
+    if(locating)return;
+    if(!navigator.geolocation){locationMessage="Standortfunktion nicht verfügbar. Bitte einen Ort auswählen.";render();return;}
+    locating=true;render();
+    navigator.geolocation.getCurrentPosition(position=>{
+      locating=false;
+      const {latitude,longitude,accuracy}=position.coords;
+      if(!W.finite(latitude)||!W.finite(longitude)||Math.abs(latitude)>90||Math.abs(longitude)>180){locationMessage="Ungültiger Standort. Bitte erneut versuchen.";render();return;}
+      localStation.lat=Math.round(latitude*100)/100;localStation.lon=Math.round(longitude*100)/100;
+      delete cache.local;
+      locationMessage="Standort übernommen (auf 0,01° gerundet). Nicht gespeichert."+(W.finite(accuracy)&&accuracy>2000?" Ortung ungenau.":"");
+      render();if(station().local)refresh();
+    },error=>{
+      locating=false;
+      locationMessage=error.code===1?"Standortzugriff abgelehnt. Safari-Einstellungen prüfen oder einen Ort auswählen.":error.code===3?"Standortabfrage hat zu lange gedauert. Bitte erneut versuchen.":"Standort derzeit nicht verfügbar. Bitte erneut versuchen.";
+      if(W.finite(localStation.lat))locationMessage+=" Bisheriger Standort bleibt aktiv.";
+      render();
+    },{enableHighAccuracy:false,timeout:15000,maximumAge:0});
+  });
   $("horizon").addEventListener("change",render);
-  $("favorite").addEventListener("click",()=>{const next=String(station().id)===favorite?null:String(station().id);try{if(next)localStorage.setItem(favoriteKey,next);else localStorage.removeItem(favoriteKey);favorite=next;render();}catch{$("favorite-status").textContent="Lieblingsort konnte nicht gespeichert werden.";}});
-  $("place").addEventListener("change",()=>{try{localStorage.setItem(selectionKey,$("place").value);}catch{}render();refresh();});
+  $("favorite").addEventListener("click",()=>{if(station().local)return;const next=String(station().id)===favorite?null:String(station().id);try{if(next)localStorage.setItem(favoriteKey,next);else localStorage.removeItem(favoriteKey);favorite=next;render();}catch{$("favorite-status").textContent="Lieblingsort konnte nicht gespeichert werden.";}});
+  $("place").addEventListener("change",()=>{try{if(!station().local)localStorage.setItem(selectionKey,$("place").value);}catch{}render();refresh();});
   window.addEventListener("offline",render);
   window.addEventListener("online",refresh);
   document.addEventListener("visibilitychange",()=>{if(!document.hidden){render();if(Date.now()-lastAttempt>300000)refresh();}});
