@@ -95,7 +95,7 @@ window.Weather = (() => {
     // GeoSphere sund describes the preceding forecast interval (seconds -> minutes
     // in forecast()). Missing/out-of-range values are not interpreted as no sun.
     const sunMinutes=r=>finite(r.sun)&&r.sun>=0&&r.sun<=60?r.sun:null;
-    svg+='<g class="sunshine-strip"><text x="50" y="287">Sonne · min/h</text><text x="550" y="287" text-anchor="end">0 grau · 60 kräftig gelb · ? fehlt</text>';
+    svg+='<g class="sunshine-strip"><text x="50" y="287">Sonne</text>';
     data.forEach(r=>{
       const minutes=sunMinutes(r),xx=x(r.time),width=500/hours*.92;
       const label=`Bis ${date(r.time,{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})}: ${minutes===null?"Sonnenprognose fehlt":fmt(minutes,"Minuten Sonne",0)+" in der vorherigen Stunde"}`;
