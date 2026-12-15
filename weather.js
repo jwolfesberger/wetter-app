@@ -80,7 +80,7 @@ window.Weather = (() => {
     const maxRain=Math.max(1,...rain.map(x=>Math.max(0,x)));
     const x=t=>50+(Date.parse(t)-start)/duration*500+500/hours/2;
     const y=t=>220-(t-low)/(high-low)*185;
-    let svg='<svg viewBox="0 0 600 275" role="img" aria-label="Stundenprognose: Temperatur auf linker Achse, Niederschlag auf rechter Achse"><title>Temperatur in Grad Celsius und Niederschlag in Millimeter pro Stunde</title>';
+    let svg='<svg viewBox="0 0 600 330" role="img" aria-label="Stundenprognose: Temperatur links, Niederschlag rechts, Sonnenminuten in der gelben Leiste unten"><title>Temperatur in Grad Celsius, Niederschlag in Millimeter und Sonnenschein in Minuten je Stunde</title>';
     const showZero=temps.length>0&&low<=0&&high>=0;
     for(let i=0;i<=4;i++){const yy=220-i*185/4;svg+=`<path d="M50 ${yy}H550" stroke="#e8e8e8"/>${!showZero||Math.abs(yy-y(0))>=15?`<text x="43" y="${yy+4}" text-anchor="end">${fmt(low+i*(high-low)/4,"",1)}</text>`:""}<text x="558" y="${yy+4}">${fmt(i*maxRain/4,"",1)}</text>`;}
     svg+='<text x="50" y="20">°C</text><text x="550" y="20">mm</text>';
@@ -92,8 +92,18 @@ window.Weather = (() => {
     });
     if(showZero)svg+=`<g class="temperature-zero"><path d="M50 ${y(0)}H550" stroke="#5f5f5f" stroke-width="1.5" stroke-dasharray="5 4"><title>0 °C · Gefrierpunkt</title></path><text x="43" y="${y(0)+4}" text-anchor="end">0,0</text></g>`;
     data.forEach((r,i)=>{if(i%Math.ceil(hours/4)===0)svg+=`<text x="${x(r.time)}" y="245" text-anchor="middle">${date(r.time,{hour:"2-digit",minute:"2-digit"})}</text><text x="${x(r.time)}" y="264" text-anchor="middle">${date(r.time,{day:"2-digit",month:"2-digit"})}</text>`;});
+    // GeoSphere sund describes the preceding forecast interval (seconds -> minutes
+    // in forecast()). Missing/out-of-range values are not interpreted as no sun.
+    const sunMinutes=r=>finite(r.sun)&&r.sun>=0&&r.sun<=60?r.sun:null;
+    svg+='<g class="sunshine-strip"><text x="50" y="287">Sonne · min/h</text><text x="550" y="287" text-anchor="end">0 grau · 60 kräftig gelb · ? fehlt</text>';
+    data.forEach(r=>{
+      const minutes=sunMinutes(r),xx=x(r.time),width=500/hours*.92;
+      const label=`Bis ${date(r.time,{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})}: ${minutes===null?"Sonnenprognose fehlt":fmt(minutes,"Minuten Sonne",0)+" in der vorherigen Stunde"}`;
+      svg+=`<g class="sunshine-hour"><title>${label}</title><rect x="${xx-width/2}" y="298" width="${width}" height="20" rx="1" fill="${minutes===null?"#ffffff":minutes===0?"#e8e8e8":"#f2b600"}"${minutes===null?' stroke="#969696" stroke-dasharray="2 2"':minutes>0?` fill-opacity="${.18+.82*minutes/60}"`:""}/>${minutes===null?`<text x="${xx}" y="313" text-anchor="middle">?</text>`:""}</g>`;
+    });
+    svg+='</g>';
     svg+='</svg>';
-    const table='<table><caption>Verfügbare Stundenprognose</caption><thead><tr><th>Zeit (Wien)</th><th>°C</th><th>mm</th></tr></thead><tbody>'+data.map(r=>`<tr><td>${date(r.time,{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})}</td><td>${fmt(r.temp,"",1)}</td><td>${fmt(r.tp,"",1)}</td></tr>`).join("")+'</tbody></table>';
+    const table='<table><caption>Verfügbare Stundenprognose · Niederschlag und Sonne jeweils in der vorherigen Stunde</caption><thead><tr><th>Zeit (Wien)</th><th>°C</th><th>mm</th><th>Sonne (min/h)</th></tr></thead><tbody>'+data.map(r=>`<tr><td>${date(r.time,{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})}</td><td>${fmt(r.temp,"",1)}</td><td>${fmt(r.tp,"",1)}</td><td>${fmt(sunMinutes(r),"",0)}</td></tr>`).join("")+'</tbody></table>';
     return {svg,table};
   }
   return {stations,finite,fmt,date,dayKey,currentURL,forecastURL,current,forecast,condition,upcoming,daily,chart};
