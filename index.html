@@ -28,10 +28,16 @@
       <option value="11008">Rohrbach</option>
       <option value="11042">Kritzendorf</option>
       <option value="11357">St. Wolfgang</option>
-      <option value="11201">Sillian</option>
       <option value="josef-rad">Rad</option>
       <option value="local">Aktueller Standort</option>
+      <option value="search" disabled>Gesuchter Ort</option>
     </select>
+    <form id="place-search-form" class="place-search" role="search">
+      <label for="place-search">Ort suchen</label>
+      <div class="search-controls"><input id="place-search" type="search" placeholder="z. B. Salzburg oder Bad Ischl" minlength="2" maxlength="120" required autocomplete="off" aria-describedby="search-status"><button id="search-submit" type="submit">Suchen</button></div>
+      <p id="search-status" class="muted" role="status" aria-live="polite">Österreichische Orte · Suche über OpenStreetMap/Nominatim, erst mit Suchen oder Enter. Nur für diese Sitzung.</p>
+      <ul id="search-results" class="search-results" aria-label="Gefundene Orte" hidden></ul>
+    </form>
     <button id="locate" class="secondary" type="button" hidden>Standort ermitteln</button>
     <p id="location-status" class="muted" role="status" hidden></p>
     <button id="favorite" class="secondary" type="button" aria-pressed="false">☆ Mein Ort</button>
@@ -49,7 +55,7 @@
       <li><a href="https://www.salzburgerland.com/de/seenbericht/" target="_blank" rel="noopener">Wolfgangsee · Seenbericht</a></li>
       <li><a href="https://postalm.ski/service/schneeinfo/" target="_blank" rel="noopener">Postalm · Schneeinformation</a></li>
     </ul></details>
-    <footer>Mein Wetter · Version 3</footer>
+    <footer>Mein Wetter · Version 4</footer>
     <noscript>Bitte JavaScript aktivieren, um Wetterdaten zu laden.</noscript>
   </main>
 </body>

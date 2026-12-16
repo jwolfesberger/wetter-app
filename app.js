@@ -7,6 +7,8 @@
   try {cache=JSON.parse(localStorage.getItem(cacheKey)||"{}");if(!cache||typeof cache!=="object")cache={};const selected=localStorage.getItem(selectionKey);if(W.stations.some(s=>String(s.id)===selected))$("place").value=selected;} catch {cache={};}
   try{favorite=localStorage.getItem(favoriteKey);if(W.stations.some(s=>String(s.id)===favorite))$("place").value=favorite;else favorite=null;}catch{}
   const localStation={id:"local",name:"Aktueller Standort",forecastOnly:true,local:true};
+  const searchStation={id:"search",name:"Gesuchter Ort",forecastOnly:true,searched:true};
+  const transient=s=>Boolean(s.local||s.searched);
   let locating=false,locationMessage="Standort nur auf Knopfdruck. Gerundete Koordinaten gehen an GeoSphere und für den Ortsnamen an OpenStreetMap/Nominatim. Keine dauerhafte Speicherung.";
   const placeNames=new Map();let nameVersion=0,lastNameRequest=0,nameQueue=Promise.resolve();
   function lookupPlaceName(){
@@ -31,9 +33,64 @@
     });
   }
   // Location and its forecast must never enter persistent app storage.
-  delete cache.local;
-  const persistCache=()=>localStorage.setItem(cacheKey,JSON.stringify(Object.fromEntries(Object.entries(cache).filter(([id])=>id!=="local"))));
-  const station=()=>$("place").value==="local"?localStation:W.stations.find(s=>String(s.id)===$("place").value);
+  delete cache.local;delete cache.search;
+  const persistCache=()=>localStorage.setItem(cacheKey,JSON.stringify(Object.fromEntries(Object.entries(cache).filter(([id])=>id!=="local"&&id!=="search"))));
+  const station=()=>$("place").value==="local"?localStation:$("place").value==="search"?searchStation:W.stations.find(s=>String(s.id)===$("place").value);
+  const searchCache=new Map();let searchVersion=0;
+  function choosePlace(result){
+    ++searchVersion;
+    Object.assign(searchStation,result);
+    delete cache.search;
+    const option=$("place").querySelector('[value="search"]');
+    option.disabled=false;option.textContent="Suche · "+result.name;
+    $("place").value="search";$("search-results").hidden=true;
+    $("search-status").textContent=result.name+" ausgewählt. Wetterprognose wird geladen; keine örtliche Messstation. Nicht dauerhaft gespeichert.";
+    $("search-submit").disabled=false;
+    render();refresh();
+  }
+  function renderSearchResults(results){
+    const list=$("search-results");list.replaceChildren();list.hidden=!results.length;
+    for(const result of results){
+      const item=document.createElement("li"),button=document.createElement("button"),title=document.createElement("strong"),detail=document.createElement("small");
+      button.type="button";title.textContent=result.name;detail.textContent=result.detail;
+      button.append(title,detail);button.addEventListener("click",()=>choosePlace(result));item.append(button);list.append(item);
+    }
+    $("search-status").textContent=results.length?results.length+" Treffer – Ort auswählen. © OpenStreetMap-Mitwirkende, ODbL.":"Keine österreichischen Orte gefunden. Bitte Ortsname oder Postleitzahl genauer angeben.";
+  }
+  $("place-search-form").addEventListener("submit",async event=>{
+    event.preventDefault();
+    const query=$("place-search").value.trim(),version=++searchVersion;
+    $("search-results").hidden=true;
+    if(query.length<2){$("search-status").textContent="Bitte mindestens zwei Zeichen eingeben.";return;}
+    if(!navigator.onLine){$("search-status").textContent="Ortssuche benötigt eine Internetverbindung. Der bisherige Ort bleibt aktiv.";return;}
+    const key=query.toLocaleLowerCase("de-AT");
+    if(searchCache.has(key)){renderSearchResults(searchCache.get(key));return;}
+    $("search-submit").disabled=true;$("search-status").textContent="Orte werden gesucht …";
+    // Explicit searches only (no autocomplete), sharing reverse-geocoding's rate limit.
+    nameQueue=nameQueue.catch(()=>{}).then(async()=>{
+      if(version!==searchVersion)return;
+      await new Promise(resolve=>setTimeout(resolve,Math.max(0,1100-(Date.now()-lastNameRequest))));
+      if(version!==searchVersion)return;
+      try{
+        lastNameRequest=Date.now();
+        const q=new URLSearchParams({q:query,format:"jsonv2",countrycodes:"at",limit:"6",addressdetails:"1","accept-language":"de"});
+        const data=await fetchJSON("https://nominatim.openstreetmap.org/search?"+q);
+        if(!Array.isArray(data))throw Error("Ungültige Suchantwort");
+        const results=data.flatMap(row=>{
+          const lat=Number(row.lat),lon=Number(row.lon),a=row.address||{};
+          const name=[a.city,a.town,a.village,a.municipality,a.hamlet,row.name,row.display_name].find(value=>typeof value==="string"&&value.trim());
+          if(a.country_code!=="at"||!name||!W.finite(lat)||!W.finite(lon)||Math.abs(lat)>90||Math.abs(lon)>180||row.lat==null||row.lon==null)return [];
+          return [{lat:Math.round(lat*100)/100,lon:Math.round(lon*100)/100,name:name.trim().slice(0,120),detail:String(row.display_name||name).slice(0,300)}];
+        }).slice(0,6);
+        searchCache.set(key,results);
+        if(version===searchVersion)renderSearchResults(results);
+      }catch{
+        if(version===searchVersion)$("search-status").textContent="Ortssuche derzeit nicht erreichbar. Bitte erneut versuchen. Der bisherige Ort bleibt aktiv.";
+      }finally{if(version===searchVersion)$("search-submit").disabled=false;}
+    });
+    await nameQueue;
+  });
+  $("place-search").addEventListener("input",()=>{++searchVersion;$("search-results").hidden=true;$("search-submit").disabled=false;$("search-status").textContent="Mit Suchen oder Enter nach österreichischen Orten suchen.";});
   const stamp=t=>W.date(t,W.dayKey(t)===W.dayKey(Date.now())
     ?{hour:"2-digit",minute:"2-digit"}
     :{day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"})+" Uhr";
@@ -131,7 +188,7 @@
     $("favorite").textContent=String(s.id)===favorite?"★ Mein Ort":"☆ Mein Ort";
     $("favorite").title=String(s.id)===favorite?"Mein Ort entfernen":"Als meinen Ort speichern";
     $("favorite-status").textContent="";
-    $("favorite").hidden=Boolean(s.local);
+    $("favorite").hidden=transient(s);
     $("locate").hidden=!s.local;$("locate").disabled=locating;
     $("locate").textContent=locating?"Standort wird ermittelt …":"Standort ermitteln";
     $("location-status").hidden=!s.local;$("location-status").textContent=locationMessage;
@@ -148,7 +205,7 @@
       $("current").innerHTML=`<strong class="temperature">${W.fmt(c.temp,"°C",1)}</strong><div class="metrics">${metric("Wind",W.fmt(c.wind,"km/h"))}${metric("Böen",W.fmt(c.gust,"km/h"))}${W.finite(c.snow)?metric("Schneehöhe",W.fmt(c.snow,"cm")):""}</div><p class="note">${stamp(c.time)}</p>${s.note?`<p class="note">${s.note}</p>`:""}`;
       if(now-Date.parse(c.time)>3600000)warnings.push("Messung älter als eine Stunde");
       if(now-entry.currentFetched>900000)warnings.push("gespeicherte Messdaten");
-    } else $("current").innerHTML=`<p>${s.local?"Standortprognose · keine örtlichen Messwerte. GeoSphere deckt nicht jeden Standort ab.":s.forecastOnly?"Für diesen Ort werden nur Prognosen angezeigt.":"Keine Messdaten verfügbar."}</p>${s.local?`<p class="note">${escape(s.nameStatus||"")}<br>Ortsname: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap-Mitwirkende, ODbL</a> · Nominatim</p>`:""}${s.note?`<p class="note">${s.note}</p>`:""}`;
+    } else $("current").innerHTML=`<p>${transient(s)?"Standortprognose · keine örtlichen Messwerte. GeoSphere deckt nicht jeden Standort ab.":s.forecastOnly?"Für diesen Ort werden nur Prognosen angezeigt.":"Keine Messdaten verfügbar."}</p>${transient(s)?`<p class="note">${escape(s.nameStatus||s.detail||"")}<br>Ortsname: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap-Mitwirkende, ODbL</a> · Nominatim</p>`:""}${s.note?`<p class="note">${s.note}</p>`:""}`;
     const rows=W.upcoming(entry.forecast||[],now);
     const graph=W.chart(rows,Number($("horizon").value));
     $("chart").innerHTML=graph.svg;$("chart-table").innerHTML=graph.table;
@@ -172,8 +229,8 @@
     if(!navigator.onLine){render();return;}
     busy=true;lastAttempt=Date.now();$("refresh").disabled=true;render();
     const s=station();
-    if(s.local&&(!W.finite(s.lat)||!W.finite(s.lon))){busy=false;$("refresh").disabled=false;render();return;}
-    const locationVersion=s.local?s.lat+","+s.lon:null;
+    if(transient(s)&&(!W.finite(s.lat)||!W.finite(s.lon))){busy=false;$("refresh").disabled=false;render();return;}
+    const locationVersion=transient(s)?s.lat+","+s.lon:null;
     if(s.commute){
       const results=await Promise.allSettled([fetchJSON(W.forecastURL(s)).then(W.forecast),fetchJSON(W.forecastURL(Commute.destination)).then(W.forecast)]);
       // Atomic pair: never combine endpoints fetched in different update attempts.
@@ -187,7 +244,7 @@
     // Regional sources are independent: they never block GeoSphere weather rendering.
     refreshRegional(s);
     const results=await Promise.allSettled([s.forecastOnly?Promise.resolve(null):fetchJSON(W.currentURL()).then(data=>W.current(data,s)),fetchJSON(W.forecastURL(s)).then(W.forecast)]);
-    if(s.local&&locationVersion!==s.lat+","+s.lon){busy=false;$("refresh").disabled=false;render();refresh();return;}
+    if(transient(s)&&locationVersion!==s.lat+","+s.lon){busy=false;$("refresh").disabled=false;render();refresh();return;}
     const entry=cache[s.id]||{};
     const names=["Messwerte","Prognose"],keys=["current","forecast"],errors=[];
     results.forEach((r,i)=>{if(r.status==="fulfilled"){entry[keys[i]]=r.value;entry[keys[i]+"Fetched"]=Date.now();}else{errors.push(names[i]+" nicht erreichbar – letzter gespeicherter Stand, falls vorhanden");console.warn(names[i],r.reason);}});
@@ -218,8 +275,8 @@
     },{enableHighAccuracy:false,timeout:15000,maximumAge:0});
   });
   $("horizon").addEventListener("change",render);
-  $("favorite").addEventListener("click",()=>{if(station().local)return;const next=String(station().id)===favorite?null:String(station().id);try{if(next)localStorage.setItem(favoriteKey,next);else localStorage.removeItem(favoriteKey);favorite=next;render();}catch{$("favorite-status").textContent="Lieblingsort konnte nicht gespeichert werden.";}});
-  $("place").addEventListener("change",()=>{try{if(!station().local)localStorage.setItem(selectionKey,$("place").value);}catch{}render();refresh();});
+  $("favorite").addEventListener("click",()=>{if(transient(station()))return;const next=String(station().id)===favorite?null:String(station().id);try{if(next)localStorage.setItem(favoriteKey,next);else localStorage.removeItem(favoriteKey);favorite=next;render();}catch{$("favorite-status").textContent="Lieblingsort konnte nicht gespeichert werden.";}});
+  $("place").addEventListener("change",()=>{try{if(!transient(station()))localStorage.setItem(selectionKey,$("place").value);}catch{}render();refresh();});
   window.addEventListener("offline",render);
   window.addEventListener("online",refresh);
   document.addEventListener("visibilitychange",()=>{if(!document.hidden){render();if(Date.now()-lastAttempt>300000)refresh();}});
