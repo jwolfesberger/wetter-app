@@ -38,11 +38,12 @@
   const station=()=>$("place").value==="local"?localStation:$("place").value==="search"?searchStation:W.stations.find(s=>String(s.id)===$("place").value);
   const searchCache=new Map();let searchVersion=0;
   function choosePlace(result){
+    if(!station().searched)return;
     ++searchVersion;
     Object.assign(searchStation,result);
     delete cache.search;
     const option=$("place").querySelector('[value="search"]');
-    option.disabled=false;option.textContent="Suche · "+result.name;
+    option.textContent="Gesuchter Ort · "+result.name;
     $("place").value="search";$("search-results").hidden=true;
     $("search-status").textContent=result.name+" ausgewählt. Wetterprognose wird geladen; keine örtliche Messstation. Nicht dauerhaft gespeichert.";
     $("search-submit").disabled=false;
@@ -59,6 +60,7 @@
   }
   $("place-search-form").addEventListener("submit",async event=>{
     event.preventDefault();
+    if(!station().searched)return;
     const query=$("place-search").value.trim(),version=++searchVersion;
     $("search-results").hidden=true;
     if(query.length<2){$("search-status").textContent="Bitte mindestens zwei Zeichen eingeben.";return;}
@@ -183,6 +185,7 @@
   function render() {
     renderGaugeAlert();
     const s=station(),entry=cache[s.id]||{},now=Date.now(),warnings=[];
+    $("place-search-form").hidden=!s.searched;
     $("current-title").textContent=s.name;
     $("favorite").setAttribute("aria-pressed",String(String(s.id)===favorite));
     $("favorite").textContent=String(s.id)===favorite?"★ Mein Ort":"☆ Mein Ort";
@@ -276,7 +279,7 @@
   });
   $("horizon").addEventListener("change",render);
   $("favorite").addEventListener("click",()=>{if(transient(station()))return;const next=String(station().id)===favorite?null:String(station().id);try{if(next)localStorage.setItem(favoriteKey,next);else localStorage.removeItem(favoriteKey);favorite=next;render();}catch{$("favorite-status").textContent="Lieblingsort konnte nicht gespeichert werden.";}});
-  $("place").addEventListener("change",()=>{try{if(!transient(station()))localStorage.setItem(selectionKey,$("place").value);}catch{}render();refresh();});
+  $("place").addEventListener("change",()=>{if(!station().searched){++searchVersion;$("search-results").hidden=true;$("search-submit").disabled=false;}try{if(!transient(station()))localStorage.setItem(selectionKey,$("place").value);}catch{}render();refresh();});
   window.addEventListener("offline",render);
   window.addEventListener("online",refresh);
   document.addEventListener("visibilitychange",()=>{if(!document.hidden){render();if(Date.now()-lastAttempt>300000)refresh();}});
