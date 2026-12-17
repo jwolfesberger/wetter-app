@@ -62,7 +62,7 @@ jobs:
       - name: Nur oeffentliche App-Dateien bereitstellen
         run: |
           mkdir -p public/data
-          cp index.html styles.css weather.js extras.js config.js pegel-model.js pegel.js commute.js app.js icon.svg manifest.webmanifest sw.js public/
+          cp index.html styles.css weather.js extras.js config.js pegel-model.js pegel.js commute.js app.js icon.svg apple-touch-icon.png manifest.webmanifest sw.js public/
           cp data/alte-donau.json public/data/
           cp data/donau-temperature.json public/data/
           cp data/pegel.json public/data/
